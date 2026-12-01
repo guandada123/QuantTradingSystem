@@ -149,7 +149,7 @@ jobs:
           fi
           pytest tests/ -v $PYTEST_ARGS
       - name: Upload coverage
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@v7
         with:
           files: ${{ matrix.service }}/coverage.xml
           flags: ${{ matrix.service }}
