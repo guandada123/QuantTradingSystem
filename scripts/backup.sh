@@ -75,6 +75,19 @@ pg_dump_db() {
         --no-acl \
         > "$output_file" 2>"$LOG_DIR/pg_dump_$(date +%Y%m%d_%H%M%S).log"
 
+    # 🔴 2026-12-02 修复（T-INS-9e8d59291bec）：失败时不许留下 0B 的“今日备份”。
+    #    事故：02:20 docker API 不可达（Colima 已停），pg_dump 一行报错，
+    #    但 > "$output_file" 已经把目标文件建成 0 字节，目录里出现
+    #    quant_trading_daily_20261202_*.dump（0B）—— 看起来像当天有备份。
+    #    这里 fail-closed：空文件直接删掉并返回 1，让上层走「失败」分支。
+    if [ ! -s "$output_file" ]; then
+        log_error "pg_dump 输出为空（0B），删除假备份文件: $output_file"
+        tail -n 20 "$LOG_DIR/pg_dump_$(date +%Y%m%d_%H%M%S).log" 2>/dev/null || true
+        rm -f "$output_file"
+        log_error "容器状态: $(docker inspect -f '{{.State.Status}}' "$CONTAINER_NAME" 2>&1 | head -1)"
+        return 1
+    fi
+
     local end_time
     end_time=$(date +%s)
     local duration=$((end_time - start_time))
