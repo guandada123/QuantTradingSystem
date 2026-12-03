@@ -159,7 +159,8 @@ class DailyRiskMonitor:
             print(f"  检查实盘持仓: {len(live_holdings)} 只")
             for h in live_holdings:
                 holding = create_portfolio_holding_from_dict(h)
-                symbol = f"sh{h['code']}" if h["code"].startswith("6") else f"sz{h['code']}"
+                # 2026-12-03：沪市含 5 开头 ETF（同 feishu_daily_report 修复，588170 此前误判 sz）
+                symbol = f"sh{h['code']}" if h["code"].startswith(("6", "5")) else f"sz{h['code']}"
 
                 market_data = await self._get_market_data(symbol)
                 price = self._current_price(market_data, h)
@@ -185,7 +186,8 @@ class DailyRiskMonitor:
             print(f"  检查模拟盘持仓: {len(sim_holdings)} 只")
             for h in sim_holdings:
                 holding = create_portfolio_holding_from_dict(h)
-                symbol = f"sh{h['code']}" if h["code"].startswith("6") else f"sz{h['code']}"
+                # 2026-12-03：沪市含 5 开头 ETF（同 feishu_daily_report 修复，588170 此前误判 sz）
+                symbol = f"sh{h['code']}" if h["code"].startswith(("6", "5")) else f"sz{h['code']}"
 
                 market_data = await self._get_market_data(symbol)
                 price = self._current_price(market_data, h)
