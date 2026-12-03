@@ -200,10 +200,12 @@ disable_error_code = [
 
 [tool.pytest.ini_options]
 minversion = "8.3"
+# 2026-12-03（审计 P1-7 整改）：仓库根 pytest 只跑**跨服务共享套件**。
+# 根因：4 个服务各自有同名顶层包 `core` / `services`（内容不同），根目录
+# 收集时 sys.path 只能命中其中一个 → 45 个收集错误全是路径歧义，无一是
+# 共享套件的真缺陷。服务套件的口径不变：CI 分 working-directory 跑，
+# 本地 `cd <service> && pytest tests`。
 testpaths = [
-    "strategy-service/tests",
-    "execution-service/tests",
-    "ai-scheduler/tests",
     "tests",
     "scripts/tests",
 ]
