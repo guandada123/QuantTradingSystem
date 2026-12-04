@@ -198,6 +198,166 @@ def eval_consecutive_loss(cur, rule, **_) -> tuple[bool, str | None, str | None]
     return False, None, "结构性缺输入：trades 无盈亏字段（需先补 pnl 列或改从 orders/复盘数据取）"
 
 
+# ---- 标的豁免白名单（2026-12-01 决策卡 #60）------------------------------------
+import json
+from pathlib import Path
+
+# 「豁免」是**派生计算时剔除该标的**，原始持仓一行不动（取数后立即剔，不留副本），
+# 不是剪枝/删行。三条 fail-closed 原则见 `_removable_exemption` 的 docstring。
+EXEMPTION_FILE = Path(__file__).resolve().parents[1] / "config" / "alert_exemptions.json"
+
+
+def _norm_code(code) -> str:
+    """600584 / 600584.SH / SH600584 归一成 600584。"""
+    s = str(code or "").strip().upper()
+    for suf in (".SH", ".SZ", ".BJ"):
+        if s.endswith(suf):
+            s = s[: -len(suf)]
+    if len(s) == 8 and s[:2] in ("SH", "SZ", "BJ"):
+        s = s[2:]
+    return s
+
+
+def load_exemptions(today=None) -> dict[int, dict[str, str]]:
+    """返回 {rule_id: {ts_code: expires_on}}，只保留未到期条目。
+
+    fail-closed：文件缺失 / 解析失败 -> 返回空字典（= 不豁免，照常告警）。
+    绝不因配置坏掉而把风险静默掉。
+    """
+    from datetime import date as _date
+
+    day = today or _date.today()
+    try:
+        raw = json.loads(EXEMPTION_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 —— 配置坏掉就按「无豁免」走
+        return {}
+    out: dict[int, dict[str, str]] = {}
+    for item in raw.get("exemptions") or []:
+        rid = _parse_rule_id(item)
+        code = _parse_code(item)
+        exp = _parse_expiry(item)
+        if rid is None or not code or not exp or str(day) > exp:
+            # 单条坏记录跳过，不影响其它条（解析函数内部 fail-closed）
+            continue
+        out.setdefault(rid, {})[code] = exp
+    return out
+
+
+def _parse_rule_id(item) -> int | None:
+    try:
+        return int(item["rule_id"])
+    except Exception:
+        return None
+
+
+def _parse_code(item) -> str:
+    try:
+        return _norm_code(item.get("ts_code"))
+    except Exception:
+        return ""
+
+
+def _parse_expiry(item) -> str:
+    try:
+        exp = str(item.get("expires_on") or "")
+        return exp if len(exp) == 10 else ""
+    except Exception:
+        return ""
+
+
+def _asset_base(cur, total_mkt: float) -> float:
+    """集中度分母：账户总资产（含现金），与两个评估器同口径；取不到就退回总市值。"""
+    cur.execute(
+        "SELECT account_id, total_assets, market_value FROM accounts "
+        "WHERE total_assets IS NOT NULL ORDER BY abs(COALESCE(market_value, 0) - %s) ASC LIMIT 1",
+        (total_mkt,),
+    )
+    row = cur.fetchone()
+    if row and row[1] and float(row[1]) > 0:
+        return float(row[1])
+    return float(total_mkt)
+
+
+def _removable_exemption(cur, rule: dict) -> str | None:
+    """命中后判断能否因豁免而不**新增**告警；能则返回说明文字，不能则 None。
+
+    fail-closed 三原则：
+      1) 配置读不到 / 解析失败 / 判定本身抛错 -> 不豁免（照常告警）；
+      2) 账户级规则（日亏 / 回撤 / 连亏）没有标的语义 -> 永不豁免；
+      3) **剔除豁免标的后必须仍 ≤ 阈值**才静默 —— 不是「一豁免就闭嘴」。
+    """
+    codes = load_exemptions().get(int(rule["id"]), {})
+    if not isinstance(codes, dict) or not codes:
+        return None
+    expr = rule["expr"].strip()
+    thr = float(rule["threshold"])
+    try:
+        if expr == "concentration > 0.5":
+            cur.execute(
+                "SELECT ts_code, market_value FROM positions "
+                "WHERE market_value IS NOT NULL ORDER BY market_value DESC"
+            )
+            rows = [(str(c), float(v or 0)) for c, v in (cur.fetchall() or [])]
+            if not rows:
+                return None
+            total_mkt = sum(v for _c, v in rows)
+            if total_mkt <= 0:
+                return None
+            base = _asset_base(cur, total_mkt)
+            if base <= 0:
+                return None
+            kept = [(c, v) for c, v in rows if _norm_code(c) not in codes]
+            rest = max((v for _c, v in kept), default=0.0) / base
+            if rest > thr:
+                return None
+            top_val = max(v for _c, v in rows)
+            hit = {_norm_code(c) for c, v in rows if v == top_val} & set(codes)
+            if not hit:
+                return None
+            code = sorted(hit)[0]
+            return (
+                f"标的 {code} 在豁免期（至 {codes[code]}）内，"
+                f"剔除后单一持仓占比 {rest:.1%} ≤ {thr:.1%}，不新增告警"
+            )
+        if expr == "sector_concentration > 0.5":
+            cur.execute(
+                "SELECT COALESCE(s.industry, '(未分类)') AS ind, sum(p.market_value) "
+                "FROM positions p LEFT JOIN stock_pool s ON s.ts_code = p.ts_code "
+                "WHERE p.market_value IS NOT NULL GROUP BY 1 ORDER BY 2 DESC"
+            )
+            by_ind = {str(k): float(v or 0) for k, v in (cur.fetchall() or [])}
+            if not by_ind:
+                return None
+            total_mkt = sum(by_ind.values())
+            if total_mkt <= 0:
+                return None
+            base = _asset_base(cur, total_mkt)
+            if base <= 0:
+                return None
+            cur.execute(
+                "SELECT p.ts_code, p.market_value, COALESCE(s.industry, '(未分类)') "
+                "FROM positions p LEFT JOIN stock_pool s ON s.ts_code = p.ts_code "
+                "WHERE p.market_value IS NOT NULL"
+            )
+            rows = [(str(c), float(v or 0), str(i)) for c, v, i in (cur.fetchall() or [])]
+            top_ind = max(by_ind, key=by_ind.get)
+            rest = sum(v for c, v, i in rows if i == top_ind and _norm_code(c) not in codes) / base
+            if rest > thr:
+                return None
+            removed = sorted(
+                {_norm_code(c) for c, _v, i in rows if i == top_ind and _norm_code(c) in codes}
+            )
+            if not removed:
+                return None
+            return (
+                f"板块「{top_ind}」内 {len(removed)} 只标的在豁免期（至 {codes[removed[0]]}）内，"
+                f"剔除后占比 {rest:.1%} ≤ {thr:.1%}，不新增告警"
+            )
+    except Exception:  # noqa: BLE001 —— 判定本身出错 -> 不豁免（宁可多报一条）
+        return None
+    return None
+
+
 EVALUATORS = {
     "day_pnl_ratio < -0.05": eval_day_pnl,
     "drawdown > 0.15": eval_drawdown,
@@ -277,6 +437,8 @@ def outcome_line(res: dict, rule_name: str) -> tuple[str, str]:
     outcome = res.get("outcome")
     reason = res.get("reason") or ""
     closed = int(res.get("closed") or 0)
+    if outcome == "exempt":
+        return "exempt", f"  [{rule_name}] 已按标的豁免（不新增告警）：{reason}"
     if outcome == "unsupported":
         return "unsupported", f"  ⚠️ [{rule_name}] 未支持的表达式 → 跳过（不猜语义）"
     if outcome == "skipped":
@@ -319,6 +481,13 @@ def process_rule(cur, rule: dict, dedup_hours: int = 24, dry_run: bool = False) 
         # 确定未命中 → 条件已消失 → 关闭历史 open 行（dry-run 只数不写）
         out["outcome"] = "quiet"
         out["closed"] = count_stale(cur, rule["id"]) if dry_run else close_stale(cur, rule["id"])
+        return out
+
+    # 标的豁免（决策卡 #60）：只对「新建告警」支生效
+    exempt = _removable_exemption(cur, rule)
+    if exempt is not None:
+        out["outcome"] = "exempt"
+        out["reason"] = exempt
         return out
 
     keep = open_alert_id(cur, rule["id"])
