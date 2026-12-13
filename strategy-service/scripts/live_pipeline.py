@@ -47,6 +47,10 @@ _FALLBACK_SIM_DIR = Path(__file__).parent.parent / "shared" / "claw_data"
 # fallback 路径错 → "Claw portfolio.json not found, using empty" → 股票列表 0 只 →
 # 0 BUY / 0 SELL / 0 HOLD → Claw 侧选股顾问 candidates_found=0 → 模拟盘空仓近一个月。
 
+# Claw 侧每交易日更新；阈值覆盖最长连续休市（7 天长假）
+CLAW_SOURCE_MAX_BYTES = 512 * 1024  # 512 KiB 上限，防异常膨胀文件被整读
+CLAW_SOURCE_MAX_AGE_SECONDS = 7 * 24 * 3600  # 超过 7 天未更新视为陈旧
+
 _DATABASE_URL = os.environ.get(
     "DATABASE_URL",
     "postgresql+psycopg2://postgres:postgres@quant-postgres:5432/quantdb",
@@ -96,6 +100,43 @@ def _valid_watchlist(value: object) -> bool:
 _Payload = TypeVar("_Payload", dict, list)
 
 
+def _try_load(path: Path) -> tuple[object | None, str | None]:
+    """Read and parse one Claw source file; return (value, reason).
+
+    ``reason`` is ``None`` on success. Failure reasons stay distinct so the
+    report can tell apart a missing file, an unreadable one, an oversized
+    one, a non-UTF-8 payload and malformed JSON.
+    """
+    try:
+        size = path.stat().st_size
+    except FileNotFoundError:
+        return None, "missing"
+    except OSError as exc:
+        return None, f"unreadable:{type(exc).__name__}"
+    if size > CLAW_SOURCE_MAX_BYTES:
+        return None, "too_large"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, "missing"
+    except UnicodeDecodeError:
+        return None, "decode_error"
+    except OSError as exc:
+        return None, f"unreadable:{type(exc).__name__}"
+    except (ValueError, RecursionError):
+        return None, "invalid_json"
+    return value, None
+
+
+def _source_freshness(path: Path) -> tuple[str, int | None]:
+    """Report data age from file mtime against a fixed staleness threshold."""
+    try:
+        age = int(datetime.now().timestamp() - path.stat().st_mtime)
+    except OSError:
+        return "unknown", None
+    return ("fresh" if age <= CLAW_SOURCE_MAX_AGE_SECONDS else "stale"), age
+
+
 def _read_claw_source(
     filename: str, validator: Callable[[object], bool], empty_value: _Payload
 ) -> tuple[_Payload, dict]:
@@ -103,15 +144,8 @@ def _read_claw_source(
     errors = {}
     for label, base in (("primary", CLAW_SIM_DIR), ("fallback", _FALLBACK_SIM_DIR)):
         path = base / filename
-        try:
-            value = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            reason = "missing"
-        except OSError as exc:
-            reason = f"unreadable:{type(exc).__name__}"
-        except (ValueError, RecursionError):
-            reason = "invalid_json"
-        else:
+        value, reason = _try_load(path)
+        if reason is None:
             if validator(value):
                 is_empty = not (value["positions"] if isinstance(value, dict) else value)
                 status = "empty" if is_empty else ("healthy" if label == "primary" else "fallback")
@@ -120,13 +154,15 @@ def _read_claw_source(
                     if label == "primary"
                     else errors.get("primary", "primary_unavailable")
                 )
+                freshness, age = _source_freshness(path)
                 return value, {
                     "status": status,
                     "source": label,
                     "empty": is_empty,
                     "errors": errors,
                     "reason": reason,
-                    "freshness": "unknown",
+                    "freshness": freshness,
+                    "age_seconds": age,
                 }
             reason = "invalid_schema"
         errors[label] = reason
@@ -139,6 +175,7 @@ def _read_claw_source(
         "errors": errors,
         "reason": ";".join(f"{key}:{value}" for key, value in errors.items()),
         "freshness": "unknown",
+        "age_seconds": None,
     }
 
 
@@ -159,6 +196,7 @@ def read_claw_snapshot(*, read_watchlist: bool = True) -> dict:
                 "errors": {},
                 "reason": "manual_stocks",
                 "freshness": "unknown",
+                "age_seconds": None,
             },
         )
     return {

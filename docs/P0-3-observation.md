@@ -22,12 +22,19 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
   "portfolio": {
     "status": "healthy | empty | fallback | unavailable",
     "source": "primary | fallback | null",
-    "reason": "primary_valid | invalid_schema | missing | ...",
-    "errors": {"primary": "missing", "fallback": "invalid_schema"}
+    "reason": "primary_valid | invalid_schema | missing | decode_error | too_large | ...",
+    "errors": {"primary": "missing", "fallback": "invalid_schema"},
+    "freshness": "fresh | stale | unknown",
+    "age_seconds": 12345
   },
   "watchlist": { "...同构..." }
 }
 ```
+
+> **字段语义（2026-12-13 修订）**：
+> - `freshness` 由文件 mtime 与固定阈值（7 天，覆盖最长连续休市）比较得出：`fresh` = 未超阈值、`stale` = 已超阈值（读取有效但数据可能陈旧）、`unknown` = stat 失败或未读取。**stale 只降 freshness 标记，不改变 status 判定**——主路径读到陈旧但 schema 有效的文件，`status` 仍是 `healthy`/`empty`，须结合 `freshness` 判断是否需人工介入。
+> - `reason` 的故障原因现在区分：`missing`（文件不存在）/ `unreadable:<ErrType>`（stat/读失败）/ `too_large`（超过 512 KiB 上限，不读取）/ `decode_error`（非法 UTF-8 字节）/ `invalid_json`（JSON 解析失败）/ `invalid_schema`（结构校验不过）。
+> - `age_seconds` 为 freshness 的原始秒数，未读取时 `null`。
 
 **首周按路统计口径**（每个交易日记一行，取当日 09:42 首次运行；13:10 次运行仅在与首次不一致时补记；手动 `--stocks` 运行的 watchlist 为 `not_read`，不计入）：
 
@@ -95,8 +102,10 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 | 检查项 | 结论 |
 |---|---|
 | `live_pipeline.py` 是否调用下单/执行 API | 无——全脚本仅 SELECT 行情、生成报告、写输出，零 `execution`/`submit_order`/交易调用 |
-| `AUTO_EXECUTE_SIGNALS` 定义与用途 | `core/config.py:61` 默认 False，`api/execution.py:37` 仅在 POST `/signal-execute` 时检查——而**该 API 无任何内部调用方**（全仓 grep 仅定义处 + 测试），不存在进程主动触发下单 |
+| `AUTO_EXECUTE_SIGNALS` 定义与用途 | `core/config.py:61` 默认 False；**compose 显式注入 `=true`（`docker-compose.yml:45` 字面量，容器 env 实测 `true`）**；`api/execution.py:37` 仅在 POST `/signal-execute` 时检查——而**该 API 无任何内部调用方**（全仓 grep 仅定义处 + 测试；Claw 仓与 `~/.agent-autoloop` 亦无），不存在进程主动触发下单。**但存在运行时改开关的入口**：`GET /config`（读当前值）+ `POST /config`（改 `settings.AUTO_EXECUTE_SIGNALS`，仅内存、不持久化）——若未来外部进程 POST `/config {enabled: true}` 后调 `/signal-execute`，会放行 |
+| 交易执行的性质 | 即使 `/signal-execute` 被调用，`execution-service/services/order_manager.py:190` `execute_order` 的 docstring 明确为**「模拟执行订单（orchestrator）」**——写 DB `orders`/`trades` 表并推送飞书/WS，**不接任何券商接口**。全链路为模拟账本路径，无实盘下单通道 |
+| 端口暴露面 | `quant-strategy` 只绑 `127.0.0.1:8000`、`quant-execution` 只绑 `127.0.0.1:8001`（compose:22/94），均未暴露局域网，外部无法直接 POST 上述端点 |
 | 容器后台定时任务 | `main.py` 注册的调度任务全为报告/数据类：`daily_data_refresh`/`daily_close_settle`（写 `daily_snapshots` 快照，不触碰订单表）/`ai_review`/`market_scan`（只读查询）/`market_snapshot`/`health_check`——无信号轮询、无执行链 |
-| 结论 | 盘中 09:42/13:10 调度跑 `realtime_pipeline.sh` 只产生信号报告 JSON，全链路无真实下单路径；`AUTO_EXECUTE_SIGNALS=true` 是既有历史配置，但无调用方面是安全的。**观测窗口可正常开启** |
+| 结论 | 盘中 09:42/13:10 调度跑 `realtime_pipeline.sh` 只产生信号报告 JSON，全链路无真实下单路径；`AUTO_EXECUTE_SIGNALS=true` 是既有历史配置，且即便被调用也只是模拟账本、无实盘通道。**观测窗口可正常开启** |
 
 > 例外说明：若未来有外部进程（如中台、人工触发）POST `/signal-execute`，`AUTO_EXECUTE_SIGNALS=true` 会放行。当前无此调用方，属「配置潜在风险、无实际路径」。

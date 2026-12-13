@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import os
+import time
 from pathlib import Path
 
 MODULE = Path(__file__).parents[1] / "scripts" / "live_pipeline.py"
@@ -81,3 +83,69 @@ def test_healthy_primary_and_cash_flow_into_report(tmp_path):
     report = live.generate_report([], {}, snapshot)
     assert report["summary"]["portfolio_value"] == 123.4
     assert report["claw_sources"]["portfolio"]["reason"] == "primary_valid"
+
+
+# ── M3: 读取健壮性（编码 / 大小 / freshness） ──
+
+
+def test_decode_error_is_not_labelled_invalid_json(tmp_path):
+    write_case(tmp_path, {"positions": {}, "cash": 0}, None, "portfolio.json")
+    # 覆盖为非法 UTF-8 字节，确保 UnicodeDecodeError 被单独归类
+    (tmp_path / "primary" / "portfolio.json").write_bytes(b'{"positions": \xff\xfe}')
+    snapshot = live.read_claw_snapshot(read_watchlist=False)
+    status = snapshot["sources"]["portfolio"]
+    assert status["status"] == "unavailable"
+    assert "decode_error" in status["reason"]
+    assert "invalid_json" not in status["reason"]
+
+
+def test_oversized_file_is_rejected_before_reading(tmp_path):
+    live.CLAW_SIM_DIR = tmp_path / "primary"
+    live._FALLBACK_SIM_DIR = tmp_path / "fallback"
+    (tmp_path / "primary").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "fallback").mkdir(parents=True, exist_ok=True)
+    # 超过上限的合法前缀 JSON：内容本身能解析，但必须先因体积被拒绝
+    padding = "x" * (live.CLAW_SOURCE_MAX_BYTES + 1)
+    (tmp_path / "primary" / "portfolio.json").write_text(
+        '{"positions": {}, "cash": 0, "pad": "' + padding + '"}'
+    )
+    snapshot = live.read_claw_snapshot(read_watchlist=False)
+    status = snapshot["sources"]["portfolio"]
+    assert status["status"] == "unavailable"
+    assert "too_large" in status["reason"]
+
+
+def test_freshness_is_fresh_for_newly_written_file(tmp_path):
+    write_case(tmp_path, {"positions": {}, "cash": 1}, None, "portfolio.json")
+    snapshot = live.read_claw_snapshot(read_watchlist=False)
+    status = snapshot["sources"]["portfolio"]
+    assert status["freshness"] == "fresh"
+    assert isinstance(status["age_seconds"], int)
+    assert status["age_seconds"] >= 0
+
+
+def test_freshness_is_stale_past_threshold_and_status_unaffected(tmp_path):
+    write_case(tmp_path, {"positions": {}, "cash": 1}, None, "portfolio.json")
+    stale_epoch = time.time() - live.CLAW_SOURCE_MAX_AGE_SECONDS - 3600
+    os.utime(tmp_path / "primary" / "portfolio.json", (stale_epoch, stale_epoch))
+    snapshot = live.read_claw_snapshot(read_watchlist=False)
+    status = snapshot["sources"]["portfolio"]
+    # 陈旧只体现在 freshness，不改变读取有效性判定
+    assert status["status"] == "empty"
+    assert status["freshness"] == "stale"
+    assert status["age_seconds"] > live.CLAW_SOURCE_MAX_AGE_SECONDS
+
+
+def test_stale_primary_keeps_healthy_status_but_flags_freshness(tmp_path):
+    write_case(
+        tmp_path,
+        {"positions": {"600000": {"name": "合成", "volume": 100}}, "cash": 5, "config": {}},
+        None,
+        "portfolio.json",
+    )
+    stale_epoch = time.time() - live.CLAW_SOURCE_MAX_AGE_SECONDS - 7200
+    os.utime(tmp_path / "primary" / "portfolio.json", (stale_epoch, stale_epoch))
+    snapshot = live.read_claw_snapshot(read_watchlist=False)
+    status = snapshot["sources"]["portfolio"]
+    assert status["status"] == "healthy"
+    assert status["freshness"] == "stale"
