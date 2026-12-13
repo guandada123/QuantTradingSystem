@@ -69,23 +69,22 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 **结论**：P0-3 修复在真实容器环境生效——`claw_sources` 六字段完整产出，静态空（`unavailable`）与真实空仓（`empty` + `primary_valid`）已能区分，股票列表正常读到 1 只来自 Claw 持仓。
 
-## ⚠️ 已知缺口：实时调度链未接线
+## ✅ 实时调度链已接线（2026-12-13，用户裁定的「恢复实时调度（不推群）」）
 
-取证结论（2026-12-13）：**`live_pipeline` 目前没有任何生效的定时调度**。
+上文取证结论为接线前快照，用户已裁定恢复调度（不推群），2026-12-13 完成接线：
 
-| 潜在调度位 | 实际状态 |
+| 链路环节 | 实际配置 |
 |---|---|
-| `~/Library/LaunchAgents/*.plist` | 无 `realtime_pipeline` / `live_pipeline` / `sim_signal_advisor` 条目 |
-| `crontab -l` | 只有 17:00 风控日报、17:10 组合同步、17:20 告警生成，**无 live 信号** |
-| `.autopilot/rules.json`（中台 93 条规则） | 无匹配条目 |
-| 容器 `/app/output/` 最新 live 报告 | `live_signals_20260623.json`（6 月） |
-| Claw `output/live_signals_*.json` | `live_signals_advisor_latest.json` 停在 **10-19** |
-| `realtime_pipeline.sh` 本身 | 存在（mtime 10-17），但无调用方 |
+| 调度入口 | `~/Library/LaunchAgents/com.user.wb-realtime-signal.plist`，StartCalendarInterval = 交易日(Weekday 1-5) **09:42 / 13:10** 两个时点，避开 09:25-09:40 / 15:40-16:55 |
+| 启动器 | `~/.local/bin/wb-realtime-signal-launcher.py`——**授权 python**（`~/.workbuddy/binaries`）起 → 派生 `/bin/bash realtime_pipeline.sh`，继承 TCC 授权，杜绝 launchd 下读外置卷静默 EPERM（与 claw-script-runner 同款） |
+| 交易日判据 | 先跑 `is_trading_day.py`：rc=0 交易日 / rc=1 非交易日跳过 / rc=2 日历异常 fail-closed 不误跑 |
+| 业务执行 | `realtime_pipeline.sh` **无参分支**（非 `--auto`）→ 容器内 `live_pipeline.py --output` 全量读取 portfolio+watchlist |
+| 推送 | 不推飞书（无 `--push`） |
 
-**影响**：本手册「每日记一行、一周后汇总」的前提（每日报告产出）不成立——首周按路统计**实际未开始**。上述 12-13 实跑是唯一一行数据，且来自手动触发。
+**为什么用无参分支而不用 `--auto`**（2026-12-13 实测确认）：`--auto` 会把自动取票转成 `live_pipeline --stocks`，而 `read_watchlist=not args.stocks` 会让 watchlist 侧变 `not_read`——观测口径丢失半边。无参分支走容器内 `build_stock_list` 全量读取（portfolio+watchlist），`claw_sources` 双路均可见。
 
-**恢复路径（需产品决策，不擅自动手）**：`Claw/.workbuddy/scripts/realtime_pipeline.sh` 已具备完整能力（`--auto` 自动从 Claw 持仓+观察列表取票、可选 `--push` 推飞书）。接线方式二选一：
-1. 加 launchd 条目，交易日定时（如 09:40 / 13:10）跑 `realtime_pipeline.sh --auto`，不推群；
-2. 挂到中台 autoloop 规则，由巡检轮次顺带跑。
+**验证**（2026-12-13 17:48）：`launchctl kickstart` 实触发 → 周日 `is_trading_day` rc=1 正确跳过，日志无 EPERM、无异常。首个调度触发 = **2026-12-15（周一）09:42**。
 
-**为何不直接接线**：该脚本默认落在盘中运行策略计算，且 `--push` 会推飞书、compose 里 `AUTO_EXECUTE_SIGNALS=true`。恢复调度属改变系统行为，需用户确认时间点与是否推群后再做。
+**首周按路统计窗口**：自 2026-12-15（周一）起，连续 7 个交易日各记一行，12-19（周五）收官汇总。
+
+**观测产物落点**：容器 `/app/output/live_signals_YYYYMMDD_HHMM.json`（最新软链 `live_signals_latest.json`）+ 拉回 Claw `output/live_signals_YYYYMMDD_HHMM.json`。
