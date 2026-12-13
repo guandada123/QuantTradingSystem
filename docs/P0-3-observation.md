@@ -83,8 +83,8 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 **为什么用无参分支而不用 `--auto`**（2026-12-13 实测确认）：`--auto` 会把自动取票转成 `live_pipeline --stocks`，而 `read_watchlist=not args.stocks` 会让 watchlist 侧变 `not_read`——观测口径丢失半边。无参分支走容器内 `build_stock_list` 全量读取（portfolio+watchlist），`claw_sources` 双路均可见。
 
-**验证**（2026-12-13 17:48）：`launchctl kickstart` 实触发 → 周日 `is_trading_day` rc=1 正确跳过，日志无 EPERM、无异常。首个调度触发 = **2026-12-15（周一）09:42**。
+**验证**（2026-12-13 17:48）：`launchctl kickstart` 实触发 → 周日 `is_trading_day` rc=1 正确跳过，日志无 EPERM、无异常。首个调度触发 = **2026-12-14（周一）09:42**（12-13 周日为非交易日，周日与周一之间无交易日）。
 
-**首周按路统计窗口**：自 2026-12-15（周一）起，连续 7 个交易日各记一行，12-19（周五）收官汇总。
+**首周按路统计窗口**：自 2026-12-14（周一）起，连续 7 个交易日各记一行（12-14/15/16/17/18 为一周工作日，12-21/22 为下一周工作日），12-22（周二）收官汇总（12-19 是周六，非交易日，不可作为收官日）。
 
 **观测产物落点**：容器 `/app/output/live_signals_YYYYMMDD_HHMM.json`（最新软链 `live_signals_latest.json`）+ 拉回 Claw `output/live_signals_YYYYMMDD_HHMM.json`。
