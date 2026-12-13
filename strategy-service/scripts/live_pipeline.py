@@ -14,14 +14,19 @@
   python3 scripts/live_pipeline.py --stocks 600498.SH,002049.SZ  # 指定股票
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import logging
+import math
 import os
 import sys
 import urllib.request
+from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
+from typing import TypeVar
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -59,6 +64,110 @@ STRATEGIES = {
 }
 
 
+def _valid_portfolio(value: object) -> bool:
+    """Validate the small portfolio contract before consumers access it."""
+    if not isinstance(value, dict) or not isinstance(value.get("positions"), dict):
+        return False
+    cash = value.get("cash", 0)
+    if isinstance(cash, bool) or not isinstance(cash, int | float):
+        return False
+    if isinstance(cash, float) and not math.isfinite(cash):
+        return False
+    if not isinstance(value.get("config", {}), dict):
+        return False
+    return all(
+        bool(code.strip()) and isinstance(info, dict) and isinstance(info.get("name", ""), str)
+        for code, info in value["positions"].items()
+    )
+
+
+def _valid_watchlist(value: object) -> bool:
+    if not isinstance(value, list):
+        return False
+    return all(
+        isinstance(item, dict)
+        and isinstance(item.get("code"), str)
+        and bool(item["code"].strip())
+        and isinstance(item.get("name", ""), str)
+        for item in value
+    )
+
+
+_Payload = TypeVar("_Payload", dict, list)
+
+
+def _read_claw_source(
+    filename: str, validator: Callable[[object], bool], empty_value: _Payload
+) -> tuple[_Payload, dict]:
+    """Read primary then fallback and retain diagnostics without raising."""
+    errors = {}
+    for label, base in (("primary", CLAW_SIM_DIR), ("fallback", _FALLBACK_SIM_DIR)):
+        path = base / filename
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            reason = "missing"
+        except OSError as exc:
+            reason = f"unreadable:{type(exc).__name__}"
+        except (ValueError, RecursionError):
+            reason = "invalid_json"
+        else:
+            if validator(value):
+                is_empty = not (value["positions"] if isinstance(value, dict) else value)
+                status = "empty" if is_empty else ("healthy" if label == "primary" else "fallback")
+                reason = (
+                    "primary_valid"
+                    if label == "primary"
+                    else errors.get("primary", "primary_unavailable")
+                )
+                return value, {
+                    "status": status,
+                    "source": label,
+                    "empty": is_empty,
+                    "errors": errors,
+                    "reason": reason,
+                    "freshness": "unknown",
+                }
+            reason = "invalid_schema"
+        errors[label] = reason
+        logger.warning("Claw %s %s: %s", filename, label, reason)
+
+    return empty_value, {
+        "status": "unavailable",
+        "source": None,
+        "empty": None,
+        "errors": errors,
+        "reason": ";".join(f"{key}:{value}" for key, value in errors.items()),
+        "freshness": "unknown",
+    }
+
+
+def read_claw_snapshot(*, read_watchlist: bool = True) -> dict:
+    """Read Claw inputs once for a consistent pipeline cycle."""
+    portfolio, portfolio_status = _read_claw_source(
+        "portfolio.json", _valid_portfolio, {"positions": {}, "cash": 0, "config": {}}
+    )
+    if read_watchlist:
+        watchlist, watchlist_status = _read_claw_source("watchlist.json", _valid_watchlist, [])
+    else:
+        watchlist, watchlist_status = (
+            [],
+            {
+                "status": "not_read",
+                "source": None,
+                "empty": None,
+                "errors": {},
+                "reason": "manual_stocks",
+                "freshness": "unknown",
+            },
+        )
+    return {
+        "portfolio": portfolio,
+        "watchlist": watchlist,
+        "sources": {"portfolio": portfolio_status, "watchlist": watchlist_status},
+    }
+
+
 def get_engine():
     global _ENGINE
     if _ENGINE is None:
@@ -72,36 +181,24 @@ def get_engine():
 
 
 def read_claw_portfolio() -> dict:
-    """读取 Claw 模拟盘持仓"""
-    paths = [CLAW_SIM_DIR, _FALLBACK_SIM_DIR]
-    for base in paths:
-        f = base / "portfolio.json"
-        if f.exists():
-            try:
-                return json.loads(f.read_text())
-            except Exception as e:
-                logger.warning("读取 Claw portfolio.json 失败 %s: %s", f, e)
-    logger.warning("Claw portfolio.json not found, using empty")
-    return {"positions": {}, "cash": 0, "config": {}}
+    """读取 Claw 模拟盘持仓，保留历史 dict 返回契约。"""
+    value, _ = _read_claw_source(
+        "portfolio.json", _valid_portfolio, {"positions": {}, "cash": 0, "config": {}}
+    )
+    return value
 
 
 def read_claw_watchlist() -> list:
-    """读取 Claw 观察列表"""
-    paths = [CLAW_SIM_DIR, _FALLBACK_SIM_DIR]
-    for base in paths:
-        f = base / "watchlist.json"
-        if f.exists():
-            try:
-                return json.loads(f.read_text())
-            except Exception as e:
-                logger.warning("读取 Claw watchlist.json 失败 %s: %s", f, e)
-    return []
+    """读取 Claw 观察列表，保留历史 list 返回契约。"""
+    value, _ = _read_claw_source("watchlist.json", _valid_watchlist, [])
+    return value
 
 
-def build_stock_list() -> list[dict]:
-    """构建统一股票列表（持仓 + 观察列表 + 已优化参数全部）"""
-    portfolio = read_claw_portfolio()
-    watchlist = read_claw_watchlist()
+def build_stock_list(snapshot: dict | None = None) -> list[dict]:
+    """构建统一股票列表（持仓 + 观察列表）；可复用同一周期快照。"""
+    snapshot = snapshot or read_claw_snapshot()
+    portfolio = snapshot["portfolio"]
+    watchlist = snapshot["watchlist"]
 
     seen = set()
     stocks = []
@@ -304,17 +401,13 @@ def signal_to_action(sig: int) -> str:
     return {1: "BUY", -1: "SELL", 0: "HOLD"}.get(sig, "HOLD")
 
 
-def generate_report(stocks: list[dict], signals: dict) -> dict:
-    """生成结构化信号报告"""
-    total_positions = 0
-    total_cash = 0
+def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = None) -> dict:
+    """生成结构化信号报告，现金与标的使用同一份输入快照。"""
+    if snapshot is None:
+        snapshot = read_claw_snapshot()
     buy_signals = []
     sell_signals = []
-    portfolio_value = 0
-
-    # Load real portfolio value
-    portfolio = read_claw_portfolio()
-    total_cash = portfolio.get("cash", 0)
+    total_cash = snapshot["portfolio"].get("cash", 0)
 
     for s in stocks:
         ts = s["ts_code"]
@@ -344,6 +437,7 @@ def generate_report(stocks: list[dict], signals: dict) -> dict:
             sell_signals.append(entry)
 
     report = {
+        "claw_sources": snapshot["sources"],
         "generated_at": datetime.now().isoformat(),
         "trade_date": date.today().isoformat(),
         "market_status": "open" if 9 <= datetime.now().hour < 15 else "closed",
@@ -402,6 +496,7 @@ def main():
         logging.getLogger().setLevel(logging.DEBUG)
 
     # 1. 确定股票列表
+    snapshot = read_claw_snapshot(read_watchlist=not args.stocks)
     if args.stocks:
         stocks = []
         for code in args.stocks.split(","):
@@ -414,7 +509,7 @@ def main():
             stocks.append({"ts_code": code, "name": code, "source": "manual"})
         logger.info("手动指定 %d 只股票", len(stocks))
     else:
-        stocks = build_stock_list()
+        stocks = build_stock_list(snapshot)
         # 如果 Claw 数据不到，从已优化参数列表补充
         if len(stocks) < 5:
             from services.param_grids import _STOCK_PARAMS_CACHE, _ensure_stock_params_loaded
@@ -457,7 +552,7 @@ def main():
             logger.info("  %s (%s): → %s", ts, s.get("name", ""), action)
 
     # 4. 生成报告
-    report = generate_report(stocks, signals)
+    report = generate_report(stocks, signals, snapshot)
 
     # 5. 输出
     output_path = Path(args.output)
