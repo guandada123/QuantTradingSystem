@@ -77,6 +77,24 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 **结论**：P0-3 修复在真实容器环境生效——`claw_sources` 六字段完整产出，静态空（`unavailable`）与真实空仓（`empty` + `primary_valid`）已能区分，股票列表正常读到 1 只来自 Claw 持仓。
 
+### 2026-12-14 09:42 首个调度触发（launchd 端到端，自动）
+
+首个交易日自动触发验证（launchd → launcher → realtime_pipeline.sh → 容器内 live_pipeline）：
+
+| 环节 | 实测 | 判定 |
+|---|---|---|
+| launcher 日志 | `09:42:06 交易日，开始实时信号管线` → `09:42:08 管线退出码=0` | 交易日分支 rc=0 正确 ✅ |
+| launchd 状态 | `last exit code=0`、`runs=2`、`state=not running`（执行完退出） | ✅ |
+| 产物·容器 | `/app/output/live_signals_20261214_0942.json`（953B）+ 容器内 `live_signals_latest.json` 软链正确指向 | ✅ |
+| 产物·Claw | `output/live_signals_20261214_0942.json`（953B） | 双处落盘 ✅ |
+| `portfolio` | `empty` / `primary` / `primary_valid` / `fresh`（age 1708s≈28min） | 主路命中 + 合法空 ✅ |
+| `watchlist` | `healthy` / `primary` / `primary_valid` / **`stale`（age 10258142s≈118.7 天）** | 主路命中 + 陈旧被标记 ⚠️ |
+| `summary.total_stocks` | `1`（002338.SZ 奥普光电），0 买 / 0 卖 / 1 持有 | 非空报告 ✅ |
+
+**结论**：首个调度触发端到端成功。`claw_sources` 双路均为 `primary` 命中，非空报告（1 只）。**M3 `freshness` 功能在真实运行中首次生效**——`watchlist.json` 自 2026-08-17（mtime）未更新，被正确标 `stale`，同时 `status` 仍为 `healthy`（schema 有效），符合「stale 只降 freshness 标记、不改 status」的设计。
+
+**附：`live_signals_latest.json` 软链范围**——该软链**只在容器内 `/app/output/` 维护**（`realtime_pipeline.sh:66` `LATEST_LINK`），Claw 本地 `output/` 侧只有带时间戳的文件、无 latest 软链，属既有设计而非故障。
+
 ## ✅ 实时调度链已接线（2026-12-13，用户裁定的「恢复实时调度（不推群）」）
 
 上文取证结论为接线前快照，用户已裁定恢复调度（不推群），2026-12-13 完成接线：
@@ -95,7 +113,7 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 **首周按路统计窗口**：自 2026-12-14（周一）起，连续 7 个交易日各记一行（12-14/15/16/17/18 为一周工作日，12-21/22 为下一周工作日），12-22（周二）收官汇总（12-19 是周六，非交易日，不可作为收官日）。
 
-**观测产物落点**：容器 `/app/output/live_signals_YYYYMMDD_HHMM.json`（最新软链 `live_signals_latest.json`）+ 拉回 Claw `output/live_signals_YYYYMMDD_HHMM.json`。
+**观测产物落点**：容器 `/app/output/live_signals_YYYYMMDD_HHMM.json`（容器内最新软链 `live_signals_latest.json` 指向当日产物）+ `docker cp` 拉回 Claw `output/live_signals_YYYYMMDD_HHMM.json`。**注意：latest 软链只在容器内维护，Claw 本地 `output/` 无 latest 软链，只有带时间戳文件**（既有设计）。
 
 **安全核查（2026-12-13 18:2x 上线前取证，确认盘中调度无真实交易风险）**：
 
