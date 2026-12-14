@@ -111,6 +111,27 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 **下一观测点**：2026-12-15（周二）09:42（12-14 19:0x 核验：`is_trading_day.py 2026-12-15` → 交易日 rc=0；plist Weekday 1–5 × 09:42/13:10 已载入）。
 
+### 📋 每日核验清单（12-15 起每日复用）
+
+**核验时机**：交易日 09:42 触发后（建议 09:45 后）；13:10 次运行仅在与首次不一致时补记。清单由 12-14 09:42 首轮核验流程固化而成。
+
+| 步骤 | 核验内容 | 命令 / 位置 | 预期 |
+|---|---|---|---|
+| 1 | launcher 日志 | `tail -n 20 ~/.agent-autoloop/logs/wb-realtime-signal.log` | 当日出现「09:42:xx 交易日，开始实时信号管线（无参分支，不推群）」→「管线退出码=0」 |
+| 2 | launchd 状态 | `launchctl list \| grep wb-realtime-signal` | `- 0 com.user.wb-realtime-signal`（last exit 0，state 非 running） |
+| 3 | 产物·容器 | `docker exec quant-strategy ls -l /app/output/` | 当日 `live_signals_YYYYMMDD_0942.json` 存在 |
+| 4 | 产物·Claw | `ls -l /Volumes/ZHITAI/WorkBuddy/Claw/output/live_signals_YYYYMMDD_0942.json` | 存在（双处落盘） |
+| 5 | `claw_sources.portfolio` | 读当日产物 JSON | `status: empty/healthy`、`source: primary`、`reason: primary_valid`、`freshness: fresh/stale` |
+| 6 | `claw_sources.watchlist` | 同上 | `source: primary`；`freshness` 预期 `stale`（watchlist 自 2026-08-17 未更新，属设计内标记） |
+| 7 | 记一行 | 在下方「首周按路统计」表追加当日行 | 日期 / 双路 source / freshness / total_stocks / 判定 |
+
+**判定规则**：
+
+- 双路 `source == "primary"` → 该日主路径命中 ✅
+- 任一 `source == "fallback"` → 记录为回退（按口径计，不视为故障）
+- 任一 `status == "unavailable"` → ⚠️ 排查数据源（`/tmp/claw_data` 挂载、文件内容、fallback 目录）；**不得回滚**，见「触发回滚条件」
+- 产物缺失 / launcher 无当日日志 → 先查 launchd（`launchctl list`、`launchctl print`），确为漏跑则手动 `launchctl kickstart gui/$(id -u)/com.user.wb-realtime-signal` 补跑并如实记录为补跑
+
 ## ✅ 实时调度链已接线（2026-12-13，用户裁定的「恢复实时调度（不推群）」）
 
 上文取证结论为接线前快照，用户已裁定恢复调度（不推群），2026-12-13 完成接线：
