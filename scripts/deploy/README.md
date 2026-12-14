@@ -18,10 +18,9 @@ QTS 实时信号管线的 launchd 调度链。**仓库里是源，内置盘是�
 bash scripts/deploy/install-wb-realtime-signal.sh
 ```
 
-安装器做三件事：launcher 语法检查（`py_compile`）→ 复制到 `~/.local/bin` 并
-`chmod 755`；plist `plutil -lint` 校验 → 复制到 `~/Library/LaunchAgents`。
-**改源文件后必须重跑安装器**，否则改了不生效。安装器不 touch launchd；
-如需立即生效：`launchctl kickstart -k gui/$(id -u)/com.user.wb-realtime-signal`。
+安装器先检查 launcher 的 Python 语法和 plist 的 `plutil -lint` 结果。两者都通过后才更新部署副本；任一校验失败均不改原副本。两次安装不是跨文件原子事务，遇到写盘错误应核对两份副本后重试。安装器不调用 launchctl。
+
+只改 launcher 时，下次启动会读取新脚本；`kickstart` 仅启动已注册任务，**不重载 plist**。若改了 plist，在获准的维护窗口对已载入任务先 `launchctl bootout gui/$(id -u)/com.user.wb-realtime-signal`，再 `launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/com.user.wb-realtime-signal.plist"`（未注册仅需 bootstrap）；用 `launchctl print gui/$(id -u)/com.user.wb-realtime-signal` 核对加载结果。
 
 ## 设计要点
 
@@ -44,10 +43,7 @@ bash scripts/deploy/install-wb-realtime-signal.sh
   （2026-12-13 实测确认）。
 - **调度时点**：`StartCalendarInterval` Weekday 1–5 × {09:42, 13:10}，避开
   09:25-09:40 / 15:40-16:55 波动窗口；`RunAtLoad=false`。
-- **已知限制（休眠补触发）**：launchd 在 Mac 休眠期间错过的 `StartCalendarInterval`
-  **默认不补触发**，唤醒后不追跑错过的时点。若某交易日 09:42 机器处于休眠，该时点
-  会静默缺失（日志无记录）。判断「漏跑」时须先看机器是否休眠，不能直接当失败；
-  如需补跑可手动 `launchctl kickstart -k` 或直接跑 `realtime_pipeline.sh`。
+- **休眠与唤醒**：休眠时错过的 `StartCalendarInterval` 可在唤醒后触发；若错过多个时点，launchd 可以合并为一次，不保证逐个重放。核对睡眠/唤醒记录、启动时间、日志及产物，区分按时运行、唤醒补触发、合并和确无报告。人工补跑另记，不记为原时点自动样本。
 
 ## 观测与回滚
 

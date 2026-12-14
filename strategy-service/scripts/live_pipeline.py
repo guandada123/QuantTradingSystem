@@ -100,41 +100,37 @@ def _valid_watchlist(value: object) -> bool:
 _Payload = TypeVar("_Payload", dict, list)
 
 
-def _try_load(path: Path) -> tuple[object | None, str | None]:
-    """Read and parse one Claw source file; return (value, reason).
-
-    ``reason`` is ``None`` on success. Failure reasons stay distinct so the
-    report can tell apart a missing file, an unreadable one, an oversized
-    one, a non-UTF-8 payload and malformed JSON.
-    """
+def _try_load(path: Path) -> tuple[object | None, str | None, float | None]:
+    """Bound the read even if the file grows; sample mtime on that same inode."""
     try:
-        size = path.stat().st_size
+        with path.open("rb") as stream:
+            raw = stream.read(CLAW_SOURCE_MAX_BYTES + 1)
+            if len(raw) > CLAW_SOURCE_MAX_BYTES:
+                return None, "too_large", None
+            try:
+                mtime = os.fstat(stream.fileno()).st_mtime
+            except OSError:
+                mtime = None  # Bytes are still usable, but their age is unknown.
+        value = json.loads(raw.decode("utf-8"))
     except FileNotFoundError:
-        return None, "missing"
-    except OSError as exc:
-        return None, f"unreadable:{type(exc).__name__}"
-    if size > CLAW_SOURCE_MAX_BYTES:
-        return None, "too_large"
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None, "missing"
+        return None, "missing", None
     except UnicodeDecodeError:
-        return None, "decode_error"
+        return None, "decode_error", None
     except OSError as exc:
-        return None, f"unreadable:{type(exc).__name__}"
+        return None, f"unreadable:{type(exc).__name__}", None
     except (ValueError, RecursionError):
-        return None, "invalid_json"
-    return value, None
+        return None, "invalid_json", None
+    return value, None, mtime
 
 
-def _source_freshness(path: Path) -> tuple[str, int | None]:
-    """Report data age from file mtime against a fixed staleness threshold."""
-    try:
-        age = int(datetime.now().timestamp() - path.stat().st_mtime)
-    except OSError:
+def _source_freshness(mtime: float | None) -> tuple[str, int | None]:
+    """Use the unrounded delta for both future and staleness boundaries."""
+    if mtime is None:
         return "unknown", None
-    return ("fresh" if age <= CLAW_SOURCE_MAX_AGE_SECONDS else "stale"), age
+    age = datetime.now().timestamp() - mtime
+    if age < 0:
+        return "unknown", None
+    return ("fresh" if age <= CLAW_SOURCE_MAX_AGE_SECONDS else "stale"), int(age)
 
 
 def _read_claw_source(
@@ -144,7 +140,7 @@ def _read_claw_source(
     errors = {}
     for label, base in (("primary", CLAW_SIM_DIR), ("fallback", _FALLBACK_SIM_DIR)):
         path = base / filename
-        value, reason = _try_load(path)
+        value, reason, mtime = _try_load(path)
         if reason is None:
             if validator(value):
                 is_empty = not (value["positions"] if isinstance(value, dict) else value)
@@ -154,7 +150,7 @@ def _read_claw_source(
                     if label == "primary"
                     else errors.get("primary", "primary_unavailable")
                 )
-                freshness, age = _source_freshness(path)
+                freshness, age = _source_freshness(mtime)
                 return value, {
                     "status": status,
                     "source": label,

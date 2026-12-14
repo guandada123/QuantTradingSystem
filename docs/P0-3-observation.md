@@ -32,9 +32,9 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 ```
 
 > **字段语义（2026-12-13 修订）**：
-> - `freshness` 由文件 mtime 与固定阈值（7 天，覆盖最长连续休市）比较得出：`fresh` = 未超阈值、`stale` = 已超阈值（读取有效但数据可能陈旧）、`unknown` = stat 失败或未读取。**stale 只降 freshness 标记，不改变 status 判定**——主路径读到陈旧但 schema 有效的文件，`status` 仍是 `healthy`/`empty`，须结合 `freshness` 判断是否需人工介入。
-> - `reason` 的故障原因现在区分：`missing`（文件不存在）/ `unreadable:<ErrType>`（stat/读失败）/ `too_large`（超过 512 KiB 上限，不读取）/ `decode_error`（非法 UTF-8 字节）/ `invalid_json`（JSON 解析失败）/ `invalid_schema`（结构校验不过）。
-> - `age_seconds` 为 freshness 的原始秒数，未读取时 `null`。
+> - `freshness` 比较实际读入文件描述符的 mtime 与 7 天阈值：`fresh` = 非负年龄且不超阈值、`stale` = 超过阈值、`unknown` = 无 mtime、mtime 在未来或未读取。**只改变 freshness，不改变 status**。
+> - 故障原因区分 `missing`（文件不存在）、`unreadable:<ErrType>`（打开/读失败）、`too_large`（最多读取 512 KiB + 1 字节，超限即拒绝解析）、`decode_error`、`invalid_json`、`invalid_schema`。
+> - `age_seconds` 为非负年龄取整后的秒数，年龄未知为 `null`；阈值比较在取整之前进行。
 
 **首周按路统计口径**（每个交易日记一行，取当日 09:42 首次运行；13:10 次运行仅在与首次不一致时补记；手动 `--stocks` 运行的 watchlist 为 `not_read`，不计入）：
 
@@ -49,7 +49,23 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 - 主路径命中率 ≥ 6/7（正常环境应持续 primary，fallback 仅在主路径故障时出现）
 - `unavailable` 出现 0 次（修复后不再出现「not found, using empty」静默空）
-- 若 `empty` 出现：确认是**真实空仓**（`reason == "primary_valid"`）而非故障（`reason == "missing"`）
+- `empty` 表示所选来源通过 schema 校验且内容为空。主路合法空为 `source=primary, reason=primary_valid`；备用合法空为 `source=fallback, reason=<主路故障>`（例如 `missing`），同时计入回退与合法空。两路均失败是 `status=unavailable, source=null`，不是合法空。
+
+### 首周按路统计（2026-12-14 至 12-22）
+
+每格依次为 `source / status / reason / freshness`。分路保留 09:42 自动首跑的原始记录；另核验 13:10，异常或缺报记入同一行，不另加样本。上午缺报不得以午后正常或人工补跑替代。唤醒时合并触发不拆成两个时点；合并、时间归属不明、人工补跑和 `not_read` 均不充当正常样本。
+
+| 日期 | 09:42 portfolio | 09:42 watchlist | total_stocks | 13:10 对照 / 异常与补跑 | 日判定 |
+|---|---|---|---:|---|---|
+| 12-14 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致；陈旧标记见下文 | 双路主路命中 |
+| 12-15 | | | | | |
+| 12-16 | | | | | |
+| 12-17 | | | | | |
+| 12-18 | | | | | |
+| 12-21 | | | | | |
+| 12-22 | | | | | |
+
+12-22 完成当日两次核验后才汇总。每路分别报「主路命中 / 7」「回退 / 7」「不可用 / 7」「合法空 / 7」；固定分母不因缺报缩小，未知不算命中，也不等于已证实 unavailable。另列各路上午可评数 N、缺报/不可评日期及各指标 / N（N=0 写不可评）；12-14 截至当日两路 N 各为 1。午后异常单列，包括上午正常但下午不可用，不能将当天报为全日正常或用上午覆盖异常。
 
 ## 触发回滚条件
 
@@ -123,14 +139,12 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 | 4 | 产物·Claw | `ls -l /Volumes/ZHITAI/WorkBuddy/Claw/output/live_signals_YYYYMMDD_0942.json` | 存在（双处落盘） |
 | 5 | `claw_sources.portfolio` | 读当日产物 JSON | `status: empty/healthy`、`source: primary`、`reason: primary_valid`、`freshness: fresh/stale` |
 | 6 | `claw_sources.watchlist` | 同上 | `source: primary`；`freshness` 预期 `stale`（watchlist 自 2026-08-17 未更新，属设计内标记） |
-| 7 | 记一行 | 在下方「首周按路统计」表追加当日行 | 日期 / 双路 source / freshness / total_stocks / 判定 |
+| 7 | 回填当日行 | 在上方「首周按路统计」表填写对应日期，不新增行 | 上午双路分别记录；下午填一致或具体异常，附缺报、合并、补跑等备注 |
 
 **判定规则**：
 
-- 双路 `source == "primary"` → 该日主路径命中 ✅
-- 任一 `source == "fallback"` → 记录为回退（按口径计，不视为故障）
-- 任一 `status == "unavailable"` → ⚠️ 排查数据源（`/tmp/claw_data` 挂载、文件内容、fallback 目录）；**不得回滚**，见「触发回滚条件」
-- 产物缺失 / launcher 无当日日志 → 先查 launchd（`launchctl list`、`launchctl print`），确为漏跑则手动 `launchctl kickstart gui/$(id -u)/com.user.wb-realtime-signal` 补跑并如实记录为补跑
+- portfolio 和 watchlist **分别**计 `source=primary` 命中、`source=fallback` 回退、`status=empty` 合法空；备用合法空同时计回退和空。`status=unavailable` 记该路不可用并排查数据源，见「触发回滚条件」。
+- 缺日志或产物时先核对两个时点的日志、产物和系统睡眠/唤醒记录。不明原因标不可评；确需人工补跑须单列，不替代原时点。13:10 的异常写在当日行，不把全日记为正常。
 
 ## ✅ 实时调度链已接线（2026-12-13，用户裁定的「恢复实时调度（不推群）」）
 
