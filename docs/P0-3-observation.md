@@ -95,6 +95,22 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 
 **附：`live_signals_latest.json` 软链范围**——该软链**只在容器内 `/app/output/` 维护**（`realtime_pipeline.sh:66` `LATEST_LINK`），Claw 本地 `output/` 侧只有带时间戳的文件、无 latest 软链，属既有设计而非故障。
 
+### 2026-12-14 13:10 第二次调度触发（与首次一致，按口径不补记）
+
+| 环节 | 实测 | 判定 |
+|---|---|---|
+| launcher 日志 | `13:10:04 交易日，开始实时信号管线` → `13:10:05 管线退出码=0` | ✅ |
+| launchd 状态 | `last exit code=0`、`runs=3`、`state=not running` | ✅ |
+| 产物·容器 | `/app/output/live_signals_20261214_1310.json`（952B） | ✅ |
+| 产物·Claw | `output/live_signals_20261214_1310.json`（952B） | 双处落盘 ✅ |
+| `portfolio` | `empty` / `primary` / `primary_valid` / `fresh`（age 619s） | 与 09:42 一致 ✅ |
+| `watchlist` | `healthy` / `primary` / `primary_valid` / `stale`（age 10270619s） | 与 09:42 一致 ✅ |
+| `summary.total_stocks` | `1`（0 买 / 0 卖 / 1 持有），portfolio_value 51133.99 | 一致 ✅ |
+
+**判定**：与 09:42 首次运行逐字段一致（JSON diff 仅 `age_seconds` ×2 与 `generated_at`，共 3 行）→ **按口径不补记统计行**（13:10 仅在与首次不一致时补记）。
+
+**下一观测点**：2026-12-15（周二）09:42（12-14 19:0x 核验：`is_trading_day.py 2026-12-15` → 交易日 rc=0；plist Weekday 1–5 × 09:42/13:10 已载入）。
+
 ## ✅ 实时调度链已接线（2026-12-13，用户裁定的「恢复实时调度（不推群）」）
 
 上文取证结论为接线前快照，用户已裁定恢复调度（不推群），2026-12-13 完成接线：
