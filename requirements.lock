@@ -139,7 +139,7 @@ python-dotenv==1.2.2
 python-json-logger==4.1.0
 pytz==2026.2
 pyyaml==6.0.3
-quant-trading-system==0.2.0
+quant-trading-system==0.3.0
 quantstats==0.0.81
 redis==5.3.1
 regex==2026.6.28
