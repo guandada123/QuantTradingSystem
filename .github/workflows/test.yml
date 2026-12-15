@@ -223,7 +223,7 @@ jobs:
         run: |
           docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml --profile microservices --profile infra up -d --wait --wait-timeout 120
           docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml exec -T postgres psql -U quant_user -d quant_trading -v ON_ERROR_STOP=1 -f /migrations/2026-12-15_order_trigger_price.sql
-          docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml exec -T postgres psql -U quant_user -d quant_trading -v ON_ERROR_STOP=1 -c "SELECT CASE WHEN count(*) = 1 THEN 1 ELSE 1 / 0 END FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='trigger_price' AND data_type='numeric' AND numeric_precision=10 AND numeric_scale=4"
+          test "$(docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml exec -T postgres psql -U quant_user -d quant_trading -tAc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='trigger_price' AND data_type='numeric' AND numeric_precision=10 AND numeric_scale=4")" = "1"
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
