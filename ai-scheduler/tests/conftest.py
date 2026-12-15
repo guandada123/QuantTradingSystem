@@ -11,9 +11,19 @@ import pytest
 # 确保 ai-scheduler 在 Python path 中
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-# 清除可能影响测试的环境变量
-os.environ.pop("FEISHU_WEBHOOK", None)
+# 强制覆盖本机/.env 配置，避免测试误发通知或调用真实模型。
+os.environ["FEISHU_WEBHOOK"] = ""
+os.environ["QTS_FEISHU_WEBHOOK_URL"] = ""
 os.environ.pop("DEEPSEEK_API_KEY", None)
+
+
+def _deny_test_network(event, args):
+    # scheduler 单元测试仅允许 mock transport，不允许访问真实服务或外网。
+    if event in {"socket.connect", "socket.sendto", "socket.getaddrinfo"}:
+        raise RuntimeError("ai-scheduler unit tests require mocked network access")
+
+
+sys.addaudithook(_deny_test_network)
 
 
 @pytest.fixture

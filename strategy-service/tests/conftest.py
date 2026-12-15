@@ -7,6 +7,7 @@ Usage:
 
 import os
 import sys
+import tempfile
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -45,6 +46,8 @@ import shared  # type: ignore[import-untyped]
 shared.__path__ = [_SHARED_DIR]
 
 # ---- Environment Cleanup & Database Setup ----
+os.environ["FEISHU_WEBHOOK"] = ""
+os.environ["QTS_FEISHU_WEBHOOK_URL"] = ""
 os.environ.pop("DEEPSEEK_API_KEY", None)
 os.environ.pop("TUSHARE_TOKEN", None)
 os.environ.pop("AKSHARE_TOKEN", None)
@@ -54,9 +57,10 @@ os.environ.pop("REDIS_SENTINEL_SERVICE_NAME", None)
 os.environ.pop("REDIS_SENTINEL_SOCKET_TIMEOUT", None)
 os.environ.setdefault("ENV", "test")
 
-# 指向 strategy-service/quant_trading.db（该 DB 有完整表结构）
-# 根目录的 quant_trading.db 是空文件，会导致 trades/accounts 等表缺失错误
-os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_SERVICE_DIR, 'quant_trading.db')}"
+# 每个 pytest 进程使用独立临时 SQLite 文件，禁止测试写入仓库持久化数据库。
+_TEST_DB_TEMP = tempfile.TemporaryDirectory(prefix="qts-strategy-tests-")
+_TEST_DB_DIR = _TEST_DB_TEMP.name
+os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_TEST_DB_DIR, 'quant_trading.db')}"
 
 # CI 环境没有预置的 quant_trading.db，手动创建所有表
 import logging as _logging

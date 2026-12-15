@@ -46,7 +46,9 @@ pyasn1==0.6.5
 pycparser==3.12
 pydantic-settings==2.16.2
 pydantic==2.14.0
-pydantic_core==2.50.2
+# pydantic 2.14.0 硬性要求 pydantic-core==2.50.0（精确匹配）；Dependabot 曾单独升到 2.50.2
+# 导致 ResolutionImpossible、镜像无法重建（2026-12-15 CI E2E 暴露），此处按 pydantic 元数据回正。
+pydantic_core==2.50.0
 python-dotenv==1.2.4
 PyJWT==2.15.1
 PyYAML==6.0.3

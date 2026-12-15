@@ -219,9 +219,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Setup Docker Compose
+      - name: Setup isolated Docker Compose stack
         run: |
-          docker compose up -d --wait --wait-timeout 120
+          docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml --profile microservices --profile infra up -d --wait --wait-timeout 120
+          docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml exec -T postgres psql -U quant_user -d quant_trading -v ON_ERROR_STOP=1 -f /migrations/2026-12-15_order_trigger_price.sql
+          test "$(docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml exec -T postgres psql -U quant_user -d quant_trading -tAc "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='trigger_price' AND data_type='numeric' AND numeric_precision=10 AND numeric_scale=4")" = "1"
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
@@ -231,7 +233,8 @@ jobs:
       - name: Run E2E tests
         env:
           QTS_ISOLATED_STACK: "1"
+          JWT_SECRET_KEY: qts-e2e-dummy-secret
         run: pytest tests/test_e2e.py -v --tb=short
-      - name: Cleanup
+      - name: Cleanup isolated Docker Compose stack
         if: always()
-        run: docker compose down -v
+        run: docker compose -p qts-e2e-${{ github.run_id }} -f docker-compose.yml -f docker-compose.test.yml --profile microservices --profile infra down -v --remove-orphans

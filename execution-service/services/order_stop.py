@@ -93,7 +93,7 @@ class StopOrderProcessor:
                     {"price": current_price, "oid": order_id, "aid": self.account_id},
                 )
 
-                if claimed.rowcount == 0:
+                if claimed.rowcount == 0:  # type: ignore[attr-defined]
                     continue
                 exec_result = self._execute_order(order_id)
                 triggered.append(
