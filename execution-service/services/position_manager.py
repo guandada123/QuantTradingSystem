@@ -329,48 +329,62 @@ class PositionManager:
         """
         批量更新持仓价格
         price_map: {ts_code: current_price}
+
+        实现：单次查询账户持仓 + 单条 UPDATE ... FROM (VALUES ...) 批量写入，
+        派生字段（市值/盈亏/盈亏比例）在数据库内按 DECIMAL 口径计算，
+        避免逐条 SELECT/UPDATE 的 N+1 往返及 Python 浮点中间误差。
         """
-        updated_count = 0
-        for ts_code, new_price in price_map.items():
-            pos = (
-                self.db.execute(
-                    text(
-                        "SELECT total_quantity, cost_price FROM positions "
-                        "WHERE account_id = :aid AND ts_code = :tc AND total_quantity > 0"
-                    ),
-                    {"aid": self.account_id, "tc": ts_code},
-                )
-                .mappings()
-                .fetchone()
-            )
+        if not price_map:
+            return {"success": True, "updated_count": 0}
 
-            if not pos:
-                continue
-
-            qty = int(pos["total_quantity"])
-            cost = float(pos["cost_price"])
-            new_mv = qty * new_price
-            pnl = (new_price - cost) * qty
-            pnl_ratio = (new_price - cost) / cost if cost > 0 else 0
-
+        positions = (
             self.db.execute(
-                text("""
-                UPDATE positions SET current_price = :price, market_value = :mv,
-                       profit_loss = :pnl, profit_loss_ratio = :pnl_ratio,
-                       days_held = EXTRACT(DAY FROM (CURRENT_DATE - opened_at::date))::int,
-                       updated_at = CURRENT_TIMESTAMP
-                WHERE account_id = :aid AND ts_code = :tc
-            """),
-                {
-                    "price": new_price,
-                    "mv": new_mv,
-                    "pnl": pnl,
-                    "pnl_ratio": pnl_ratio,
-                    "aid": self.account_id,
-                    "tc": ts_code,
-                },
+                text(
+                    "SELECT ts_code, total_quantity, cost_price FROM positions "
+                    "WHERE account_id = :aid AND total_quantity > 0"
+                ),
+                {"aid": self.account_id},
             )
-            updated_count += 1
+            .mappings()
+            .fetchall()
+        )
+
+        updates = [
+            (pos["ts_code"], float(price_map[pos["ts_code"]]))
+            for pos in positions
+            if pos["ts_code"] in price_map
+        ]
+        if not updates:
+            self.db.commit()
+            return {"success": True, "updated_count": 0}
+
+        # 仅拼接占位符下标，值全部走绑定参数（无外部字符串进入 SQL 文本）
+        value_rows: list[str] = []
+        params: dict[str, Any] = {"aid": self.account_id}
+        for idx, (ts_code, new_price) in enumerate(updates):
+            params[f"tc{idx}"] = ts_code
+            params[f"price{idx}"] = new_price
+            value_rows.append(f"(CAST(:tc{idx} AS VARCHAR(10)), CAST(:price{idx} AS NUMERIC))")
+
+        result = self.db.execute(
+            text(f"""
+            UPDATE positions AS p
+            SET current_price = v.price,
+                market_value = p.total_quantity * v.price,
+                profit_loss = (v.price - p.cost_price) * p.total_quantity,
+                profit_loss_ratio = CASE WHEN p.cost_price > 0
+                                         THEN (v.price - p.cost_price) / p.cost_price
+                                         ELSE 0 END,
+                days_held = (CURRENT_DATE - p.opened_at::date),
+                updated_at = CURRENT_TIMESTAMP
+            FROM (VALUES {", ".join(value_rows)}) AS v(ts_code, price)
+            WHERE p.account_id = :aid AND p.ts_code = v.ts_code AND p.total_quantity > 0
+        """),  # noqa: S608 - 仅拼接绑定参数占位符下标，值全部走参数绑定
+            params,
+        )
+
+        rowcount = getattr(result, "rowcount", None)
+        updated_count = len(updates) if rowcount is None or rowcount < 0 else int(rowcount)
 
         self.db.commit()
         return {"success": True, "updated_count": updated_count}

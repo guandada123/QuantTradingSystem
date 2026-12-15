@@ -430,6 +430,36 @@ class TestUpdatePrices:
             )
             assert resp.status_code == 500
 
+    def test_update_prices_single_batch_statement(self):
+        """批量更新应为 1 次持仓查询 + 1 次批量 UPDATE（N+1 回归防护）"""
+        from services.position_manager import PositionManager
+
+        db = make_mock_db(position_data=UPDATABLE_POSITION)
+        result = PositionManager(db, account_id="REAL_001").update_position_prices(
+            {"000001.SZ": 14.0, "600519.SH": 1800.0}
+        )
+        assert result == {"success": True, "updated_count": 1}
+
+        assert db.execute.call_count == 2
+        first_stmt, first_params = db.execute.call_args_list[0].args
+        update_stmt, update_params = db.execute.call_args_list[1].args
+        assert str(first_stmt).lstrip().startswith("SELECT")
+        assert first_params == {"aid": "REAL_001"}
+        assert "UPDATE positions" in str(update_stmt)
+        assert "FROM (VALUES" in str(update_stmt)
+        # 仅命中持仓的 000001.SZ 进入绑定参数，600519.SH 被跳过
+        assert update_params["tc0"] == "000001.SZ"
+        assert "tc1" not in update_params
+
+    def test_update_prices_empty_map_short_circuits(self):
+        """空 price_map 不访问数据库，直接返回 0"""
+        from services.position_manager import PositionManager
+
+        db = make_mock_db(position_data=UPDATABLE_POSITION)
+        result = PositionManager(db, account_id="REAL_001").update_position_prices({})
+        assert result == {"success": True, "updated_count": 0}
+        db.execute.assert_not_called()
+
 
 # ====================================================================
 #  GET /api/v1/positions/summary/pnl  — 已实现盈亏
