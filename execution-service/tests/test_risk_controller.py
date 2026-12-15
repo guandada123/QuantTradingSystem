@@ -157,7 +157,7 @@ class TestCircuitBreaker:
         """连续亏损达到阈值：触发熔断，记录 opened_at"""
         from services.risk_controller import CircuitBreaker
 
-        with patch("services.risk_controller.datetime") as mock_dt:
+        with patch("services.circuit_breaker.datetime") as mock_dt:
             mock_dt.now.return_value = datetime(2026, 6, 18, 10, 0, 0)
             cb = CircuitBreaker(max_consecutive_losses=3, cooldown_minutes=30)
             cb.record_loss()
@@ -200,7 +200,7 @@ class TestCircuitBreaker:
         """熔断中且冷却尚未到期：禁止交易"""
         from services.risk_controller import CircuitBreaker
 
-        with patch("services.risk_controller.datetime") as mock_dt:
+        with patch("services.circuit_breaker.datetime") as mock_dt:
             mock_dt.now.return_value = datetime(2026, 6, 18, 10, 0, 0)
             cb = CircuitBreaker(max_consecutive_losses=3, cooldown_minutes=30)
             cb.record_loss()
@@ -214,7 +214,7 @@ class TestCircuitBreaker:
         """冷却期到期：自动恢复交易，重置计数器"""
         from services.risk_controller import CircuitBreaker
 
-        with patch("services.risk_controller.datetime") as mock_dt:
+        with patch("services.circuit_breaker.datetime") as mock_dt:
             mock_dt.now.return_value = datetime(2026, 6, 18, 10, 0, 0)
             cb = CircuitBreaker(max_consecutive_losses=3, cooldown_minutes=30)
             cb.record_loss()
@@ -260,7 +260,7 @@ class TestCircuitBreaker:
         """刚触发熔断：冷却剩余为完整 cooldown_minutes"""
         from services.risk_controller import CircuitBreaker
 
-        with patch("services.risk_controller.datetime") as mock_dt:
+        with patch("services.circuit_breaker.datetime") as mock_dt:
             mock_dt.now.return_value = datetime(2026, 6, 18, 10, 0, 0)
             cb = CircuitBreaker(max_consecutive_losses=3, cooldown_minutes=30)
             cb._is_open = True
@@ -273,7 +273,7 @@ class TestCircuitBreaker:
         """冷却进行中：剩余时间递减"""
         from services.risk_controller import CircuitBreaker
 
-        with patch("services.risk_controller.datetime") as mock_dt:
+        with patch("services.circuit_breaker.datetime") as mock_dt:
             mock_dt.now.return_value = datetime(2026, 6, 18, 10, 15, 0)
             cb = CircuitBreaker(max_consecutive_losses=3, cooldown_minutes=30)
             cb._is_open = True

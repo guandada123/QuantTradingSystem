@@ -362,3 +362,31 @@ class TestIdempotentContract:
         before = cb._consecutive_losses
         cb.is_allowed()
         assert cb._consecutive_losses == before
+
+
+# =========================================================================
+# 7. 模块拆分后的导出兼容合约
+# =========================================================================
+
+
+class TestExportContract:
+    """拆分到 services.circuit_breaker 后，原导入路径必须继续可用且指向同一对象"""
+
+    def test_risk_controller_reexports_breaker_class(self):
+        from services import circuit_breaker as cb_module
+        from services import risk_controller
+
+        assert risk_controller.CircuitBreaker is cb_module.CircuitBreaker
+
+    def test_risk_controller_reexports_global_instance(self):
+        from services import circuit_breaker as cb_module
+        from services import risk_controller
+
+        assert risk_controller.circuit_breaker is cb_module.circuit_breaker
+
+    def test_global_breaker_reads_settings(self):
+        from core.config import settings
+        from services.circuit_breaker import circuit_breaker
+
+        assert circuit_breaker.max_consecutive_losses == settings.CB_CONSECUTIVE_LOSSES
+        assert circuit_breaker.cooldown_minutes == settings.CB_COOLDOWN_MINUTES
