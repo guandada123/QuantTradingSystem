@@ -4,12 +4,20 @@
 version: "3.8"
 
 services:
+  postgres:
+    volumes:
+      - ./docs/migrations:/migrations:ro
   strategy-service:
     environment:
       - ENV=test
       - LOG_LEVEL=DEBUG
       - ALLOW_OFF_HOURS_TRADING=true
-      - DEEPSEEK_API_KEY=test_key_ci
+      - DEEPSEEK_API_KEY=
+      - FEISHU_WEBHOOK=
+      - QTS_FEISHU_WEBHOOK_URL=
+      - API_KEYS=qts-e2e-dummy-key
+      - TUSHARE_TOKEN=
+      - AKSHARE_TOKEN=
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 5s
@@ -23,8 +31,15 @@ services:
       - LOG_LEVEL=DEBUG
       - ALLOW_OFF_HOURS_TRADING=true
       - MINIQMT_SIMULATE=true  # CI 环境中强制模拟模式
+      - FEISHU_WEBHOOK=
+      - QTS_FEISHU_WEBHOOK_URL=
+      - API_KEYS=qts-e2e-dummy-key
+      - JWT_SECRET_KEY=qts-e2e-dummy-secret
+      - MINIQMT_USER=
+      - MINIQMT_PASSWORD=
+      - QMT_BRIDGE_URL=
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -34,9 +49,11 @@ services:
     environment:
       - ENV=test
       - LOG_LEVEL=DEBUG
-      - DEEPSEEK_API_KEY=test_key_ci
+      - DEEPSEEK_API_KEY=
+      - FEISHU_WEBHOOK=
+      - QTS_FEISHU_WEBHOOK_URL=
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8003/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
       interval: 5s
       timeout: 3s
       retries: 10

@@ -4,6 +4,7 @@ execution-service 测试公共 fixtures 和工具函数。
 
 import os
 import sys
+import tempfile
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -32,8 +33,10 @@ def _deny_test_network(event, args):
 
 
 sys.addaudithook(_deny_test_network)
-# 使用 SQLite 作为测试数据库（覆盖 .env 中的 postgres URL），避免缺少 psycopg2 驱动
-os.environ["DATABASE_URL"] = "sqlite:///./test_quant_execution.db"
+# 使用独立临时 SQLite 文件（覆盖 .env 中的 postgres URL），避免接触工作树/运行库。
+_TEST_DB_TEMP = tempfile.TemporaryDirectory(prefix="qts-execution-tests-")
+_TEST_DB_DIR = _TEST_DB_TEMP.name
+os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_TEST_DB_DIR, 'test_quant_execution.db')}"
 
 # ---- Rate Limiter Bypass for Tests ----
 # 替换 dispatch 为透传，避免测试中触发 429 Too Many Requests
