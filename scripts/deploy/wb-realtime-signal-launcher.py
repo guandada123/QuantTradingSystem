@@ -1,7 +1,7 @@
-#!/Users/guan/.workbuddy/binaries/python/envs/default/bin/python3
+#!/usr/bin/env python3
 """QTS 实时信号管线 launchd 启动器（2026-12-13 恢复调度，源文件入库版）。
 
-launchd 直接起 bash/python 读外置卷 /Volumes/ZHITAI 会被 TCC 静默 EPERM
+launchd 直接起 bash/python 读外置工作卷可能被 TCC 拒绝（EPERM）
 （stat 能过 = 假绿灯，实际 open 失败）。本启动器用**已授权**的
 ~/.workbuddy/binaries python 运行，再派生子进程执行业务脚本——
 子进程继承父进程 TCC 授权（与 claw-script-runner.py / lark-cli-sync 同款模式）。
@@ -23,7 +23,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-CLAW = Path("/Volumes/ZHITAI/WorkBuddy/Claw")
+# launchd 由 plist 显式指定已授权的 Python。允许隔离实例指定同级仓路径。
+CLAW = Path(os.environ.get("QTS_CLAW_ROOT") or Path.home() / "WorkBuddy" / "Claw").expanduser()
 LOG_DIR = Path.home() / ".agent-autoloop" / "logs"
 PIPE = CLAW / ".workbuddy" / "scripts" / "realtime_pipeline.sh"
 IS_TRADING = CLAW / ".workbuddy" / "scripts" / "is_trading_day.py"

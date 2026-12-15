@@ -604,7 +604,7 @@ class TestRiskControllerPreTradeCheck:
             called[0] += 1
             if "FROM accounts" in sql:
                 return MockResult(row=MockRow(account_data))
-            if "FROM positions" in sql and "WHERE" in sql:
+            if "FROM positions" in sql and "WHERE ts_code" in sql:
                 return MockResult(row=None)  # 新股票，无对应持仓
             if "FROM positions" in sql:
                 # 返回 3 只持仓
@@ -735,6 +735,8 @@ class TestRiskControllerPreTradeCheck:
             assert result["allowed"] is False
             assert result["risk_level"] == "HIGH"
             assert len(result["risks"]) >= 2
+            db.commit.assert_called_once()
+            mock_feishu.get_alert_service.return_value.send_risk_triggered.assert_called_once()
 
     def test_feishu_alert_exception_handled(self):
         """飞书告警异常不冒泡"""

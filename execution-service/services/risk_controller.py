@@ -114,10 +114,10 @@ class RiskController:
         self.account_id = account_id
 
     def pre_trade_check(
-        self, ts_code: str, direction: str, quantity: int, price: float
+        self, ts_code: str, direction: str, quantity: int, price: float, *, preview: bool = False
     ) -> dict[str, Any]:
         """
-        交易前风控检查（从DB查询真实持仓和账户数据）
+        订单保留原有记录和通知。HTTP 查询固定使用 preview=True。
         返回：{allowed: bool, risk_level: str, risks: [], recommendation: str}
         """
         risks = []
@@ -154,8 +154,10 @@ class RiskController:
         positions = (
             self.db.execute(
                 text(
-                    "SELECT ts_code, total_quantity, market_value, cost_price, current_price FROM positions"
-                )
+                    "SELECT ts_code, total_quantity, market_value, cost_price, current_price "
+                    "FROM positions WHERE account_id = :aid"
+                ),
+                {"aid": self.account_id},
             )
             .mappings()
             .fetchall()
@@ -190,8 +192,10 @@ class RiskController:
             # 检查是否有足够持仓可卖
             pos = (
                 self.db.execute(
-                    text("SELECT available_quantity FROM positions WHERE ts_code = :tc"),
-                    {"tc": ts_code},
+                    text(
+                        "SELECT available_quantity FROM positions WHERE ts_code = :tc AND account_id = :aid"
+                    ),
+                    {"tc": ts_code, "aid": self.account_id},
                 )
                 .mappings()
                 .fetchone()
@@ -220,8 +224,8 @@ class RiskController:
 
         result = self._build_result(risks)
 
-        # 如果有风险，记录风险事件
-        if risks:
+        # 查询只返回判断，订单路径仍记录和通知。
+        if risks and not preview:
             self.log_risk_event(
                 event_type="PRE_TRADE_CHECK",
                 severity=result["risk_level"],
@@ -324,8 +328,8 @@ class RiskController:
             }
         return {"triggered": False, "action": "HOLD", "ts_code": ts_code}
 
-    def monitor_positions(self) -> dict[str, Any]:
-        """监控所有持仓的止损/止盈 — 如配置自动执行则自动平仓"""
+    def monitor_positions(self, *, preview: bool = False) -> dict[str, Any]:
+        """只检查本账户。预览模式在进入任何记录、通知和执行逻辑之前返回。"""
         alerts: list[dict[str, Any]] = []
         executed = []
 
@@ -335,12 +339,29 @@ class RiskController:
         positions = (
             self.db.execute(
                 text(
-                    "SELECT ts_code, cost_price, current_price, total_quantity, available_quantity FROM positions WHERE total_quantity > 0"
-                )
+                    "SELECT ts_code, cost_price, current_price, total_quantity, available_quantity "
+                    "FROM positions WHERE total_quantity > 0 AND account_id = :aid"
+                ),
+                {"aid": self.account_id},
             )
             .mappings()
             .fetchall()
         )
+
+        if preview:
+            for pos in positions:
+                cost = float(pos["cost_price"])
+                price = float(pos["current_price"]) if pos["current_price"] else cost
+                for check in (self.check_stop_loss, self.check_take_profit):
+                    signal = check(pos["ts_code"], cost, price)
+                    if signal["triggered"]:
+                        alerts.append(signal)
+            return {
+                "alerts": alerts,
+                "executed": [],
+                "total_alerts": len(alerts),
+                "total_executed": 0,
+            }
 
         for pos in positions:
             ts_code = pos["ts_code"]
@@ -536,6 +557,13 @@ class RiskController:
             },
         )
         self.db.commit()
+        # 已提交的事件不能因指标失败被调用方当成写库失败而重试。
+        try:
+            from core.risk_metrics import risk_events_total
+
+            risk_events_total.labels(event_type=event_type, level=severity).inc()
+        except Exception:
+            logger.exception("风险事件已提交，但计数失败: %s", event_type)
         logger.info(f"风险事件记录: [{severity}] {event_type} {ts_code or ''} - {description}")
 
     def get_risk_events(self, limit: int = 20) -> list[dict[str, Any]]:
@@ -548,10 +576,10 @@ class RiskController:
                 text("""
             SELECT event_type, severity, ts_code, description, action_taken,
                    threshold_value, actual_value, is_resolved, created_at
-            FROM risk_events
+            FROM risk_events WHERE account_id = :aid
             ORDER BY created_at DESC LIMIT :limit
         """),
-                {"limit": limit},
+                {"aid": self.account_id, "limit": limit},
             )
             .mappings()
             .fetchall()

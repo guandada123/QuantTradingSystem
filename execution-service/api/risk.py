@@ -4,8 +4,6 @@
 
 import logging
 
-# Prometheus metrics (from main module)
-import main as main_module
 from core.config import settings
 from fastapi import APIRouter, Depends, HTTPException, Query
 from models.database import get_db_session
@@ -38,7 +36,7 @@ async def check_risk(
             take_profit_ratio=settings.TAKE_PROFIT_RATIO,
             max_daily_loss=settings.MAX_DAILY_LOSS,
         )
-        result = controller.pre_trade_check(ts_code, action, quantity, price)
+        result = controller.pre_trade_check(ts_code, action, quantity, price, preview=True)
         return {"code": 0, "data": result}
     except Exception as e:
         logger.error("风控操作失败", exc_info=True)
@@ -47,28 +45,14 @@ async def check_risk(
 
 @router.get("/monitor")
 async def monitor_positions(db: Session = Depends(get_db_session)):
-    """监控所有持仓止损/止盈（含自动执行）"""
+    """仅预览当前账户的止损止盈信号，不执行、不记账、不发送通知。"""
     try:
         controller = RiskController(
             db=db,
             stop_loss_ratio=settings.STOP_LOSS_RATIO,
             take_profit_ratio=settings.TAKE_PROFIT_RATIO,
         )
-        result = controller.monitor_positions()
-
-        # 更新 Prometheus 指标
-        for alert in result.get("alerts", []):
-            event_type = alert.get("action", "UNKNOWN")
-            severity = "HIGH" if event_type == "STOP_LOSS" else "MEDIUM"
-            main_module.risk_events_total.labels(event_type=event_type, level=severity).inc()
-        for executed in result.get("executed", []):
-            main_module.risk_events_total.labels(
-                event_type=executed.get("action", "EXECUTED"), level="HIGH"
-            ).inc()
-
-        # 更新熔断器状态
-        cb_status = circuit_breaker.status
-        main_module.circuit_breaker_open.set(1 if cb_status["is_open"] else 0)
+        result = controller.monitor_positions(preview=True)
 
         return {"code": 0, "data": result}
     except Exception as e:

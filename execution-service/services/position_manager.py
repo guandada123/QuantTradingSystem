@@ -376,7 +376,7 @@ class PositionManager:
         return {"success": True, "updated_count": updated_count}
 
     def get_realized_pnl_summary(self) -> dict[str, Any]:
-        """获取累计已实现盈亏汇总"""
+        """汇总本账户数据库当日成交，包括未关联订单的记录。"""
         row = (
             self.db.execute(
                 text("""
@@ -388,7 +388,8 @@ class PositionManager:
                 COALESCE(SUM(CASE WHEN profit_loss > 0 THEN 1 ELSE 0 END), 0) as win_count,
                 COALESCE(SUM(CASE WHEN profit_loss < 0 THEN 1 ELSE 0 END), 0) as loss_count,
                 COALESCE(SUM(commission), 0) as total_commission,
-                COALESCE(SUM(tax), 0) as total_tax
+                COALESCE(SUM(tax), 0) as total_tax,
+                COUNT(*) FILTER (WHERE order_id IS NULL) as unlinked_count
             FROM trades
             WHERE account_id = :aid AND trade_date = CURRENT_DATE
         """),
@@ -409,6 +410,7 @@ class PositionManager:
                 "win_rate": 0,
                 "total_commission": 0,
                 "total_tax": 0,
+                "unlinked_count": 0,
             }
 
         win_count = int(row["win_count"])
@@ -423,4 +425,5 @@ class PositionManager:
             "win_rate": round(win_count / total_trades, 4) if total_trades > 0 else 0,
             "total_commission": round(float(row["total_commission"]), 2),
             "total_tax": round(float(row["total_tax"]), 2),
+            "unlinked_count": int(row["unlinked_count"] or 0),
         }

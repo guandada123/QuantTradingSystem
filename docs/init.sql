@@ -193,6 +193,7 @@ CREATE TABLE IF NOT EXISTS orders (
     price DECIMAL(10,2),  -- 委托价格（市价单可为空）
     quantity INTEGER NOT NULL,  -- 委托数量
     amount DECIMAL(20,2),  -- 委托金额
+    trigger_price DECIMAL(10,4),  -- 条件单触发价，非条件单可为空
     status VARCHAR(20) NOT NULL,  -- 'PENDING'/'PARTIAL'/'FILLED'/'CANCELED'/'REJECTED'
     filled_price DECIMAL(10,2),  -- 成交价格
     filled_quantity INTEGER,  -- 成交数量

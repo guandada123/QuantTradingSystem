@@ -10,6 +10,7 @@ import time
 from contextlib import asynccontextmanager
 
 import uvicorn
+from core import risk_metrics
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -33,9 +34,7 @@ logger = get_logger(__name__)
 # Prometheus metrics
 orders_total = Counter("orders_total", "Total number of orders processed", ["status"])
 positions_count = Gauge("positions_count", "Current number of open positions")
-risk_events_total = Counter(
-    "risk_events_total", "Total number of risk events", ["event_type", "level"]
-)
+risk_events_total = risk_metrics.risk_events_total
 circuit_breaker_open = Gauge(
     "circuit_breaker_open", "Circuit breaker status (1=open/blocked, 0=closed/allowed)"
 )
@@ -254,6 +253,10 @@ async def health_check():
 
 @app.get("/metrics", dependencies=[])
 async def metrics():
+    # 采集时读取当前进程的标志。不要调用会重置过期熔断器的 is_allowed()。
+    from services.risk_controller import circuit_breaker
+
+    circuit_breaker_open.set(int(circuit_breaker.status["is_open"]))
     return Response(content=generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
 

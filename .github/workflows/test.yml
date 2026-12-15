@@ -229,6 +229,8 @@ jobs:
       - name: Install test deps
         run: pip install requests pytest websocket-client
       - name: Run E2E tests
+        env:
+          QTS_ISOLATED_STACK: "1"
         run: pytest tests/test_e2e.py -v --tb=short
       - name: Cleanup
         if: always()

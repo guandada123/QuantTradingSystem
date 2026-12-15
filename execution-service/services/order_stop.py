@@ -45,8 +45,9 @@ class StopOrderProcessor:
             self.db.execute(
                 sa_text("""
             SELECT order_id, ts_code, direction, price, quantity, trigger_price, strategy_name
-            FROM orders WHERE order_type = 'STOP' AND status = 'PENDING'
-        """)
+            FROM orders WHERE order_type = 'STOP' AND status = 'PENDING' AND account_id = :aid
+        """),
+                {"aid": self.account_id},
             )
             .mappings()
             .fetchall()
@@ -83,15 +84,17 @@ class StopOrderProcessor:
                 )
 
                 # 转为市价单并执行
-                self.db.execute(
+                claimed = self.db.execute(
                     sa_text("""
                     UPDATE orders SET order_type = 'MARKET', price = :price,
                            status = 'SUBMITTED', updated_at = CURRENT_TIMESTAMP
-                    WHERE order_id = :oid
+                    WHERE order_id = :oid AND account_id = :aid AND status = 'PENDING'
                 """),
-                    {"price": current_price, "oid": order_id},
+                    {"price": current_price, "oid": order_id, "aid": self.account_id},
                 )
 
+                if claimed.rowcount == 0:
+                    continue
                 exec_result = self._execute_order(order_id)
                 triggered.append(
                     {
@@ -117,9 +120,13 @@ class StopOrderProcessor:
             sa_text("""
             UPDATE orders SET status = 'EXPIRED', error_message = :err,
                    updated_at = CURRENT_TIMESTAMP
-            WHERE status = 'PENDING' AND order_type = 'LIMIT' AND created_at < :cutoff
+            WHERE status = 'PENDING' AND order_type = 'LIMIT' AND created_at < :cutoff AND account_id = :aid
         """),
-            {"err": f"订单超过{expiry_days}天未成交已自动取消", "cutoff": cutoff},
+            {
+                "err": f"订单超过{expiry_days}天未成交已自动取消",
+                "cutoff": cutoff,
+                "aid": self.account_id,
+            },
         )
 
         self.db.commit()

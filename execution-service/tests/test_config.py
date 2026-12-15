@@ -19,25 +19,21 @@ class TestConfigDefaults:
     """配置默认值测试"""
 
     @pytest.fixture(autouse=True)
-    def _reset_to_defaults(self):
+    def _reset_to_defaults(self, monkeypatch):
         """重置 Settings 到默认值，避免其他测试模块级代码的污染"""
-        import importlib
-
         import core.config
 
-        # 确保关键环境变量已清理后重载配置模块
-        os.environ.pop("ALLOW_OFF_HOURS_TRADING", None)
-        os.environ.pop("DATABASE_URL", None)  # 清理 conftest 设置的测试 DB
-        # CI 无 .env 文件，设置等价的默认值使测试自包含
-        os.environ.setdefault(
-            "DATABASE_URL", "postgresql://quant_user:quant_pass@127.0.0.1:15432/quant_trading"
+        monkeypatch.delenv("ALLOW_OFF_HOURS_TRADING", raising=False)
+        # 仅替换本用例的配置对象，不覆盖进程级数据库地址或重载共享模块。
+        sample = core.config.Settings(
+            _env_file=None,
+            DATABASE_URL="sqlite:///:memory:",
+            RABBITMQ_URL="amqp://localhost:5672",
+            MINIQMT_USER="",
+            MINIQMT_PASSWORD="",
+            FEISHU_WEBHOOK="",
         )
-        os.environ.setdefault("RABBITMQ_URL", "amqp://localhost:5672")
-        os.environ.setdefault("MINIQMT_USER", "")
-        os.environ.setdefault("MINIQMT_PASSWORD", "")
-        os.environ.setdefault("FEISHU_WEBHOOK", "https://open.feishu.cn/open-apis/bot/v2/hook/test")
-        importlib.reload(core.config)
-        yield
+        monkeypatch.setattr(core.config, "settings", sample)
 
     def test_app_defaults(self):
         """验证应用基本信息默认值"""
@@ -52,11 +48,7 @@ class TestConfigDefaults:
         """验证数据库相关配置默认值（.env 会覆盖 postgres URL，不设时应为空）"""
         from core.config import settings
 
-        # DATABASE_URL 已被 _reset_to_defaults 清理，.env 提供 postgres URL
-        assert (
-            settings.DATABASE_URL
-            == "postgresql://quant_user:quant_pass@127.0.0.1:15432/quant_trading"
-        )
+        assert settings.DATABASE_URL == "sqlite:///:memory:"
         # RABBITMQ_URL: os.environ 和 .env 都没有 → 默认空字符串
         # 注意 .env 有 RABBITMQ_URL=amqp://localhost:5672，所以实际值来自 .env
         assert settings.RABBITMQ_URL == "amqp://localhost:5672"
@@ -70,11 +62,14 @@ class TestConfigDefaults:
         assert settings.MINIQMT_PASSWORD == ""
 
     def test_feishu_defaults(self):
-        """验证飞书配置默认值（.env 提供 webhook URL）"""
+        """验证通知默认关闭且显式配置仍可被解析。"""
         from core.config import settings
 
-        # .env 配置了飞书 Webhook
-        assert "feishu.cn" in settings.FEISHU_WEBHOOK
+        # 测试进程必须覆盖本机配置，单独构造无网络副作用的示例验证显式赋值。
+        assert settings.FEISHU_WEBHOOK == ""
+        sample = "https://example.invalid/test"
+        explicit = type(settings)(_env_file=None, FEISHU_WEBHOOK=sample)
+        assert sample == explicit.FEISHU_WEBHOOK
 
     def test_risk_params_defaults(self):
         """验证风控参数默认值"""

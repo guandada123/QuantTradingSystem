@@ -9,10 +9,41 @@
 """
 
 import os
+import sys
 import time
 
 import pytest
 import requests
+
+
+# 真实服务测试仅在独立托管环境收集。显式传入文件路径也须拦截。
+def isolated_services():
+    return (
+        os.environ.get("GITHUB_ACTIONS") == "true"
+        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+        and os.environ.get("QTS_ISOLATED_STACK") == "1"
+    )
+
+
+def pytest_ignore_collect(collection_path, config):
+    if (
+        collection_path.name in {"contracts", "performance", "test_e2e.py"}
+        and not isolated_services()
+    ):
+        return True
+    return None
+
+
+def _deny_service_network(event, args):
+    if event in {"socket.connect", "socket.sendto", "socket.getaddrinfo"}:
+        raise RuntimeError("local shared tests cannot contact deployed services")
+
+
+if not isolated_services():
+    sys.addaudithook(_deny_service_network)
+    os.environ["FEISHU_WEBHOOK"] = ""
+    os.environ["QTS_FEISHU_WEBHOOK_URL"] = ""
+
 
 # ---- Environment ----
 os.environ.setdefault("ENV", "test")

@@ -48,7 +48,8 @@ class MockRow:
 class MockResult:
     """模拟查询结果"""
 
-    def __init__(self, rows=None, row=None):
+    def __init__(self, rows=None, row=None, rowcount=0):
+        self.rowcount = rowcount
         self._rows = rows or []
         self._row = row
 
@@ -94,7 +95,7 @@ def make_mock_db(account_data=None, position_data=None, order_data=None):
                 return MockResult(rows=[MockRow(order_data)])
             return MockResult(rows=[])
         if "INSERT" in sql or "UPDATE" in sql or "DELETE" in sql:
-            return MockResult()
+            return MockResult(rowcount=1)
         if "day_profit_loss" in sql:
             return MockResult(row=MockRow({"day_profit_loss": None}))
         return MockResult()
@@ -286,6 +287,15 @@ class TestStopOrders:
                 trigger_price=-10.0,
             )
 
+    def test_stop_lost_claim_does_not_execute(self):
+        db = MagicMock()
+        row = {"order_id": "fixture", "ts_code": "TEST", "direction": "BUY", "trigger_price": 10}
+        db.execute.side_effect = [MockResult(rows=[row]), MockResult(rowcount=0)]
+        mgr = OrderManager(db=db)
+        mgr.execute_order = MagicMock()
+        assert mgr.check_stop_orders({"TEST": 11}) == []
+        mgr.execute_order.assert_not_called()
+
     def test_check_stop_buy_triggered(self):
         """BUY STOP: 当前价 >= 触发价 → 应触发"""
         db = make_mock_db(
@@ -421,9 +431,8 @@ class TestStopOrders:
         ]
 
         db = MagicMock()
-        db.execute = MagicMock()
-        # First execute: check_stop_orders SELECT
-        db.execute.return_value = MockResult(rows=stop_rows)
+        # 依次模拟扫描、成功更新一行、重新加载时订单已不可用。
+        db.execute.side_effect = [MockResult(rows=stop_rows), MockResult(rowcount=1), MockResult()]
         db.commit = MagicMock()
         db.close = MagicMock()
 
@@ -438,6 +447,20 @@ class TestStopOrders:
 # ============================================================
 # 订单执行测试
 # ============================================================
+
+
+def test_default_alert_transport_is_disabled():
+    from services.feishu_alert import get_alert_service
+
+    assert not get_alert_service().enabled
+
+
+def test_external_network_guard():
+    import sys
+
+    for name in ("socket.connect", "socket.getaddrinfo", "socket.sendto"):
+        with pytest.raises(RuntimeError, match="in-process transport"):
+            sys.audit(name, None, None)
 
 
 class TestOrderExecution:

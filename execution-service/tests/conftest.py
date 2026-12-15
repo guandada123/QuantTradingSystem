@@ -19,7 +19,19 @@ os.environ.pop("MINIQMT_USER", None)
 os.environ.pop("MINIQMT_PASSWORD", None)
 os.environ.pop("REDIS_URL", None)
 os.environ.pop("ALLOW_OFF_HOURS_TRADING", None)
-os.environ.setdefault("ENV", "test")
+os.environ["ENV"] = "test"
+# 显式空值覆盖本机配置。只 pop 会令 Settings 从 .env 回填。
+os.environ["FEISHU_WEBHOOK"] = ""
+os.environ["QTS_FEISHU_WEBHOOK_URL"] = ""
+
+
+def _deny_test_network(event, args):
+    # 覆盖导入期、异步任务和后台线程；TestClient 的进程内请求不走网络。
+    if event in {"socket.connect", "socket.sendto", "socket.getaddrinfo"}:
+        raise RuntimeError("execution unit tests require an in-process transport")
+
+
+sys.addaudithook(_deny_test_network)
 # 使用 SQLite 作为测试数据库（覆盖 .env 中的 postgres URL），避免缺少 psycopg2 驱动
 os.environ["DATABASE_URL"] = "sqlite:///./test_quant_execution.db"
 

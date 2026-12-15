@@ -90,6 +90,14 @@ nginx -c /path/to/monitoring/nginx-local.conf
 
 ## 测试
 
+本地 `make test` 排除依赖部署栈的根目录端到端、契约和性能测试。执行服务单测使用测试数据库并禁止外部通知。旧版监控查询可能执行镜像平仓，禁止对运行中的业务服务运行这些测试。端到端测试仅在独立托管的持续集成环境执行。
+
+- `GET /api/v1/risk/check/{ts_code}` 和 `GET /api/v1/risk/monitor` 固定预览，不写事件、发通知、修改熔断或平仓。监控保留 `alerts` 和 `executed` 字段，后者为空。
+- 订单、持仓与每日摘要按管理器账户过滤。摘要中的 `unlinked_count` 统计当日 `order_id` 为空的成交，相关金额仍计入合计。该字段不能证明券商成交状态。
+- 发布前检查 `orders.trigger_price` 列是否存在。旧库对应迁移见 `docs/migrations/2026-12-15_order_trigger_price.sql`。
+
+`GET /api/v1/risk/events` 按服务默认账户过滤后再排序和分页，不接受查询参数切换账户。`risk_events_total` 按执行服务成功提交的风险事件计数（类型与级别沿用 `event_type` 和 `level`），不计查询、提交失败、外部直接写库或历史记录。该进程计数不能替代数据库对账，指标写入失败会记录异常但不会重试已提交的事件。部署需包含 `execution-service/core/risk_metrics.py`。熔断指标表示内存标志，不代表订单一定被拦截。
+
 ```bash
 cd strategy-service
 pytest tests/ -v          # 50个测试用例

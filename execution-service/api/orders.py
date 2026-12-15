@@ -238,7 +238,10 @@ async def check_stop_orders(db: Session = Depends(get_db_session)):
     try:
         price_rows = (
             db.execute(
-                text("SELECT ts_code, current_price FROM positions WHERE total_quantity > 0")
+                text(
+                    "SELECT ts_code, current_price FROM positions WHERE total_quantity > 0 AND account_id = :aid"
+                ),
+                {"aid": DEFAULT_ACCOUNT_ID},
             )
             .mappings()
             .fetchall()

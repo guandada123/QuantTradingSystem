@@ -84,7 +84,7 @@ def make_mock_db(account_data=None, position_data=None, events_data=None):
             return MockResult(row=default_account)
 
         # 单只持仓查询（WHERE ts_code）
-        if "FROM positions" in sql and "WHERE" in sql and "ts_code" in sql:
+        if "FROM positions" in sql and "WHERE ts_code" in sql:
             req_tc = params.get("tc") if params else None
             if position_data and req_tc == position_data.get("ts_code"):
                 return MockResult(row=MockRow(position_data))
@@ -490,7 +490,7 @@ class TestRiskCheck:
             sql = str(stmt.text) if hasattr(stmt, "text") else str(stmt)
             if "FROM accounts" in sql:
                 return MockResult(row=MockRow(DEFAULT_ACCOUNT))
-            if "FROM positions" in sql and "WHERE" in sql:
+            if "FROM positions" in sql and "WHERE ts_code" in sql:
                 return MockResult(row=None)  # 新股票，无持仓
             if "FROM positions" in sql:
                 return MockResult(rows=positions)
@@ -561,6 +561,100 @@ class TestRiskCheck:
 # ====================================================================
 
 
+@pytest.mark.parametrize("trigger", ["STOP_LOSS", "TAKE_PROFIT"])
+def test_get_risk_is_read_only_and_account_scoped(client, mock_db, trigger, monkeypatch):
+    """内存库分别放入本账户和另一账户，拒绝任何写操作。"""
+    from core.constants import DEFAULT_ACCOUNT_ID
+    from services import risk_controller as risk
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine(
+        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+    )
+    monkeypatch.setattr(risk.settings, "AUTO_EXECUTE_STOP_LOSS", True)
+    monkeypatch.setattr(risk.settings, "AUTO_EXECUTE_TAKE_PROFIT", True)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE accounts(account_id, total_assets, available_cash, market_value, day_profit_loss)"
+            )
+        )
+        conn.execute(
+            text("INSERT INTO accounts VALUES (:a, 10000, 9000, 1000, 0)"),
+            {"a": DEFAULT_ACCOUNT_ID},
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE positions(account_id, ts_code, cost_price, current_price, "
+                "total_quantity, available_quantity, market_value)"
+            )
+        )
+        conn.execute(
+            text("INSERT INTO positions VALUES (:a, :code, 10, :price, 100, 100, 1000)"),
+            [
+                {
+                    "a": DEFAULT_ACCOUNT_ID,
+                    "code": "000001.SZ",
+                    "price": 5 if trigger == "STOP_LOSS" else 20,
+                },
+                {"a": "other", "code": "600519.SH", "price": 5},
+            ],
+        )
+        conn.execute(text("PRAGMA query_only = ON"))
+        mock_db.execute.side_effect = conn.execute
+        with (
+            patch.object(risk, "fire_alert") as notify,
+            patch.object(risk.RiskController, "log_risk_event") as log_event,
+            patch("services.position_manager.PositionManager.close_position") as close,
+            patch.object(risk, "circuit_breaker") as breaker,
+        ):
+            monitor = client.get("/api/v1/risk/monitor?execute=true")
+            assert monitor.status_code == 200
+            data = monitor.json()["data"]
+            assert [(a["ts_code"], a["action"]) for a in data["alerts"]] == [("000001.SZ", trigger)]
+            assert data["executed"] == [] and data["total_executed"] == 0
+            for action in ("BUY", "SELL"):
+                check = client.get(
+                    "/api/v1/risk/check/600519.SH",
+                    params={"action": action, "quantity": 100, "price": 1850, "preview": "false"},
+                )
+                assert check.status_code == 200
+                decision = check.json()["data"]
+                if action == "BUY":
+                    assert decision["allowed"] is False
+                else:
+                    assert any("持仓不足" in msg for msg in decision["risks"])
+            for fn in (
+                notify,
+                log_event,
+                close,
+                breaker.record_loss,
+                breaker.record_profit,
+                mock_db.commit,
+            ):
+                fn.assert_not_called()
+            assert all(
+                str(c.args[0]).lstrip().upper().startswith("SELECT")
+                for c in mock_db.execute.call_args_list
+            )
+    engine.dispose()
+
+
+def test_metrics_reads_breaker_without_resetting(client, monkeypatch):
+    from services import risk_controller as risk
+
+    breaker = risk.CircuitBreaker(max_consecutive_losses=1, cooldown_minutes=0)
+    monkeypatch.setattr(risk, "circuit_breaker", breaker)
+    breaker.record_loss()
+    before = breaker.status.copy()
+    assert before["is_open"] is True
+    assert "circuit_breaker_open 1.0" in client.get("/metrics").text.splitlines()
+    assert breaker.status == before
+    breaker.reset()
+    assert "circuit_breaker_open 0.0" in client.get("/metrics").text.splitlines()
+
+
 class TestRiskMonitor:
     """监控端点测试"""
 
@@ -627,29 +721,76 @@ class TestRiskEvents:
         assert data["data"][0]["severity"] == "MEDIUM"
         _app.dependency_overrides.clear()
 
-    def test_events_with_limit(self, client):
-        """返回指定数量的事件"""
-        from main import app as _app
-        from models.database import get_db_session
+    def test_events_with_limit(self, client, mock_db):
+        """先限制账户再分页；较新的其他账户及无归属事件不能挤占名额。"""
+        from core.constants import DEFAULT_ACCOUNT_ID
+        from services.risk_controller import RiskController
+        from sqlalchemy import create_engine, text
 
-        from shared.auth import get_current_user
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False})
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE risk_events(account_id, event_type, severity, ts_code, description, "
+                    "action_taken, threshold_value, actual_value, is_resolved, created_at)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO risk_events(account_id, event_type, created_at) VALUES(:a, :e, :n)"
+                ),
+                [
+                    {"a": aid, "e": f"EVENT_{n}", "n": n}
+                    for n, aid in enumerate([DEFAULT_ACCOUNT_ID] * 4 + ["other", None])
+                ],
+            )
+            conn.execute(text("PRAGMA query_only = ON"))
+            mock_db.execute.side_effect = conn.execute
+            resp = client.get("/api/v1/risk/events", params={"limit": 3, "account_id": "other"})
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["code"] == 0 and data["total"] == 3
+            assert [e["event_type"] for e in data["data"]] == ["EVENT_3", "EVENT_2", "EVENT_1"]
+            other = RiskController(db=mock_db, account_id="other").get_risk_events()
+            assert [e["event_type"] for e in other] == ["EVENT_4"]
+            mock_db.commit.assert_not_called()
+        engine.dispose()
 
-        events = [dict(DEFAULT_EVENT, event_type=f"EVENT_{i}") for i in range(5)]
-        db = make_mock_db(events_data=events)
-        _app.dependency_overrides[get_db_session] = lambda: db
-        _app.dependency_overrides[get_current_user] = lambda: {
-            "id": "test-user",
-            "username": "tester",
-        }
-        from fastapi.testclient import TestClient
+    def test_event_metric_after_commit_only(self, client, mock_db):
+        from prometheus_client import REGISTRY
+        from services.risk_controller import RiskController
 
-        tc = TestClient(_app)
-        resp = tc.get("/api/v1/risk/events", params={"limit": 3})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["code"] == 0
-        assert data["total"] == 5  # len(events)
-        _app.dependency_overrides.clear()
+        labels = {"event_type": "STOP_LOSS", "level": "HIGH"}
+
+        def count():
+            return REGISTRY.get_sample_value("risk_events_total", labels) or 0
+
+        before = count()
+        ctrl = RiskController(db=mock_db)
+        mock_db.commit.side_effect = RuntimeError("commit failed")
+        with pytest.raises(RuntimeError, match="commit failed"):
+            ctrl.log_risk_event("STOP_LOSS", "HIGH")
+        RiskController().log_risk_event("STOP_LOSS", "HIGH")
+        assert count() == before
+        mock_db.commit.side_effect = None
+        ctrl.log_risk_event("STOP_LOSS", "HIGH")
+        assert count() == before + 1
+        for _ in range(2):
+            assert client.get("/api/v1/risk/events").status_code == 200
+            assert client.get("/metrics").status_code == 200
+        assert count() == before + 1
+
+    def test_metric_failure_does_not_retry_committed_event(self, mock_db):
+        from main import risk_events_total
+        from services.risk_controller import RiskController
+
+        with patch.object(
+            risk_events_total, "labels", side_effect=ValueError("metric failed")
+        ) as labels:
+            RiskController(db=mock_db).log_risk_event("PRE_TRADE_CHECK", "MEDIUM")
+        labels.assert_called_once_with(event_type="PRE_TRADE_CHECK", level="MEDIUM")
+        mock_db.execute.assert_called_once()
+        mock_db.commit.assert_called_once()
 
     def test_events_internal_error(self, client, mock_db):
         """内部异常返回 500"""

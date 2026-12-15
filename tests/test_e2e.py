@@ -3,15 +3,19 @@
 测试运行中的 QuantTradingSystem Docker 服务
 对 strategy-service(8000) / execution-service(8001) / ai-scheduler(8002) 进行全面验证
 
-运行: python -m pytest tests/test_e2e.py -v --tb=short
-要求: Docker Compose 已启动所有服务
+只允许在独立的 GitHub 托管测试环境执行。风控 GET 可能提交数据库事务。
 """
 
 import time
 
 import pytest
 
-from tests._api_contract_helper import api_get  # 2026-10-12：带凭据请求
+from tests.conftest import isolated_services
+
+if not isolated_services():
+    pytest.skip("Requires disposable hosted CI stack", allow_module_level=True)
+
+from tests._api_contract_helper import api_get  # noqa: E402
 
 # ============================================================
 # 配置

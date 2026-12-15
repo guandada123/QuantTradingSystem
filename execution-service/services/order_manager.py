@@ -81,13 +81,14 @@ class OrderManager:
         amount = (price or 0) * quantity
         self.db.execute(
             text("""
-            INSERT INTO orders (order_id, ts_code, direction, order_type, price, quantity, amount,
+            INSERT INTO orders (account_id, order_id, ts_code, direction, order_type, price, quantity, amount,
                                status, filled_price, filled_quantity, filled_amount,
                                commission, tax, order_source, strategy_name, trigger_price, created_at, updated_at)
-            VALUES (:order_id, :ts_code, :direction, :order_type, :price, :quantity, :amount,
+            VALUES (:aid, :order_id, :ts_code, :direction, :order_type, :price, :quantity, :amount,
                     :status, 0, 0, 0, 0, 0, :order_source, :strategy_name, :trigger_price, :created_at, :updated_at)
         """),
             {
+                "aid": self.account_id,
                 "order_id": order.order_id,
                 "ts_code": ts_code,
                 "direction": direction,
@@ -202,9 +203,9 @@ class OrderManager:
         row = (
             self.db.execute(
                 text(
-                    "SELECT order_id, ts_code, direction, price, quantity, status FROM orders WHERE order_id = :oid"
+                    "SELECT order_id, ts_code, direction, price, quantity, status FROM orders WHERE order_id = :oid AND account_id = :aid"
                 ),
-                {"oid": order_id},
+                {"oid": order_id, "aid": self.account_id},
             )
             .mappings()
             .fetchone()
@@ -258,7 +259,7 @@ class OrderManager:
         self.db.execute(
             text("""UPDATE orders SET status = 'FILLED', filled_price = :price, filled_quantity = :qty,
                    filled_amount = :amount, commission = :comm, tax = :tax, updated_at = CURRENT_TIMESTAMP
-                   WHERE order_id = :oid"""),
+                   WHERE order_id = :oid AND account_id = :aid"""),
             {
                 "price": price,
                 "qty": quantity,
@@ -266,18 +267,20 @@ class OrderManager:
                 "comm": commission,
                 "tax": tax_amount,
                 "oid": order_id,
+                "aid": self.account_id,
             },
         )
 
         trade_id = f"TRD_{uuid.uuid4().hex[:12]}"
         now = datetime.now()
         self.db.execute(
-            text("""INSERT INTO trades (trade_id, order_id, ts_code, direction, price, quantity, amount,
+            text("""INSERT INTO trades (account_id, trade_id, order_id, ts_code, direction, price, quantity, amount,
                    commission, tax, trade_date, trade_time, created_at)
-                   VALUES (:tid, :oid, :tc, :dir, :price, :qty, :amount, :comm, :tax, :td, :tt, :created)"""),
+                   VALUES (:aid, :tid, :oid, :tc, :dir, :price, :qty, :amount, :comm, :tax, :td, :tt, :created)"""),
             {
                 "tid": trade_id,
                 "oid": order_id,
+                "aid": self.account_id,
                 "tc": ts_code,
                 "dir": direction,
                 "price": price,
@@ -351,7 +354,8 @@ class OrderManager:
         """撤销订单"""
         row = (
             self.db.execute(
-                text("SELECT status FROM orders WHERE order_id = :oid"), {"oid": order_id}
+                text("SELECT status FROM orders WHERE order_id = :oid AND account_id = :aid"),
+                {"oid": order_id, "aid": self.account_id},
             )
             .mappings()
             .fetchone()
@@ -364,9 +368,9 @@ class OrderManager:
             self.db.execute(
                 text("""
                 UPDATE orders SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP
-                WHERE order_id = :oid
+                WHERE order_id = :oid AND account_id = :aid
             """),
-                {"oid": order_id},
+                {"oid": order_id, "aid": self.account_id},
             )
             self.db.commit()
             logger.info(f"撤销订单：{order_id}")
@@ -393,12 +397,12 @@ class OrderManager:
 
     def _update_order_status(self, order_id: str, status: str, error_message: str | None = None):
         """内部方法：更新订单状态"""
-        params = {"status": status, "oid": order_id}
+        params = {"status": status, "oid": order_id, "aid": self.account_id}
         sql = "UPDATE orders SET status = :status, updated_at = CURRENT_TIMESTAMP"
         if error_message:
             sql += ", error_message = :err"
             params["err"] = error_message
-        sql += " WHERE order_id = :oid"
+        sql += " WHERE order_id = :oid AND account_id = :aid"
         self.db.execute(text(sql), params)
         self.db.commit()
 

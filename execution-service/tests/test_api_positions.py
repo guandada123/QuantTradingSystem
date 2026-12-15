@@ -449,6 +449,37 @@ class TestRealizedPnl:
         assert data["data"]["total_realized_pnl"] == 0
         assert data["data"]["win_rate"] == 0
 
+    def test_pnl_sql_linkage(self):
+        from services.position_manager import PositionManager
+        from sqlalchemy import create_engine, text
+
+        engine = create_engine("sqlite://")
+        with engine.begin() as db:
+            db.execute(
+                text(
+                    "CREATE TABLE trades(account_id, trade_date, order_id, profit_loss, commission, tax)"
+                )
+            )
+            db.execute(
+                text(
+                    "INSERT INTO trades VALUES ('a', CURRENT_DATE, NULL, -20, 5, 1), "
+                    "('a', CURRENT_DATE, 'linked', 10, 5, 0), ('b', CURRENT_DATE, NULL, 200, 5, 0), "
+                    "('a', '2000-01-01', NULL, 300, 5, 0)"
+                )
+            )
+            db.execute(text("PRAGMA query_only = ON"))
+            result = PositionManager(db, account_id="a").get_realized_pnl_summary()
+            assert (
+                result["total_trades"],
+                result["unlinked_count"],
+                result["total_realized_pnl"],
+            ) == (2, 1, -10)
+            assert (
+                PositionManager(db, account_id="empty").get_realized_pnl_summary()["unlinked_count"]
+                == 0
+            )
+        engine.dispose()
+
     def test_pnl_with_trades(self, client):
         """有成交记录时返回汇总"""
         from api.positions import PositionManager
@@ -466,6 +497,7 @@ class TestRealizedPnl:
                 "win_rate": 0.6,
                 "total_commission": 75.0,
                 "total_tax": 25.0,
+                "unlinked_count": 1,
             },
         ):
             resp = client.get("/api/v1/positions/summary/pnl")
@@ -479,6 +511,7 @@ class TestRealizedPnl:
             assert data["data"]["win_rate"] == 0.6
             assert data["data"]["total_commission"] == 75.0
             assert data["data"]["total_tax"] == 25.0
+            assert data["data"]["unlinked_count"] == 1
 
     def test_pnl_internal_error(self, client):
         """内部异常返回 500"""

@@ -56,9 +56,9 @@ class OrderAdmin:
             SELECT order_id, ts_code, direction, order_type, price, quantity, amount,
                    status, filled_price, filled_quantity, filled_amount, commission, tax,
                    strategy_name, error_message, created_at, updated_at
-            FROM orders WHERE order_id = :oid
+                FROM orders WHERE order_id = :oid AND account_id = :aid
         """),
-                {"oid": order_id},
+                {"oid": order_id, "aid": self.account_id},
             )
             .mappings()
             .fetchone()
@@ -76,10 +76,10 @@ class OrderAdmin:
                 SELECT order_id, ts_code, direction, order_type, price, quantity, amount,
                        status, filled_price, filled_quantity, commission, tax,
                        strategy_name, created_at, updated_at
-                FROM orders WHERE status = :status
+                FROM orders WHERE status = :status AND account_id = :aid
                 ORDER BY created_at DESC LIMIT :limit
             """),
-                    {"status": status, "limit": limit},
+                    {"status": status, "aid": self.account_id, "limit": limit},
                 )
                 .mappings()
                 .fetchall()
@@ -91,9 +91,9 @@ class OrderAdmin:
                 SELECT order_id, ts_code, direction, order_type, price, quantity, amount,
                        status, filled_price, filled_quantity, commission, tax,
                        strategy_name, created_at, updated_at
-                FROM orders ORDER BY created_at DESC LIMIT :limit
+                FROM orders WHERE account_id = :aid ORDER BY created_at DESC LIMIT :limit
             """),
-                    {"limit": limit},
+                    {"aid": self.account_id, "limit": limit},
                 )
                 .mappings()
                 .fetchall()
@@ -101,7 +101,7 @@ class OrderAdmin:
         return [dict(r) for r in rows]
 
     def get_daily_summary(self) -> dict[str, Any]:
-        """获取当日交易摘要 — 成交、持仓、订单统计"""
+        """获取当前账户的当日摘要；成交结果包含无关联订单数。"""
         today = date.today()
 
         # 当日成交
@@ -111,10 +111,11 @@ class OrderAdmin:
             SELECT COUNT(*) as count, COALESCE(SUM(amount), 0) as total_amount,
                    COALESCE(SUM(commission), 0) as total_commission,
                    COALESCE(SUM(tax), 0) as total_tax,
-                   COALESCE(SUM(profit_loss), 0) as total_pnl
-            FROM trades WHERE trade_date = :td
+                   COALESCE(SUM(profit_loss), 0) as total_pnl,
+                   COUNT(*) FILTER (WHERE order_id IS NULL) as unlinked_count
+            FROM trades WHERE trade_date = :td AND account_id = :aid
         """),
-                {"td": today},
+                {"td": today, "aid": self.account_id},
             )
             .mappings()
             .fetchone()
@@ -126,8 +127,9 @@ class OrderAdmin:
                 text("""
             SELECT COUNT(*) as count, COALESCE(SUM(market_value), 0) as total_market_value,
                    COALESCE(SUM(profit_loss), 0) as total_unrealized_pnl
-            FROM positions WHERE total_quantity > 0
-        """)
+            FROM positions WHERE total_quantity > 0 AND account_id = :aid
+        """),
+                {"aid": self.account_id},
             )
             .mappings()
             .fetchone()
@@ -138,10 +140,10 @@ class OrderAdmin:
             self.db.execute(
                 text("""
             SELECT status, COUNT(*) as count FROM orders
-            WHERE created_at::date = :td
+            WHERE DATE(created_at) = :td AND account_id = :aid
             GROUP BY status
         """),
-                {"td": today},
+                {"td": today, "aid": self.account_id},
             )
             .mappings()
             .fetchall()
@@ -174,6 +176,7 @@ class OrderAdmin:
                 "total_commission": float(trades["total_commission"] or 0) if trades else 0,
                 "total_tax": float(trades["total_tax"] or 0) if trades else 0,
                 "total_pnl": float(trades["total_pnl"] or 0) if trades else 0,
+                "unlinked_count": int(trades["unlinked_count"] or 0) if trades else 0,
             },
             "positions": {
                 "count": int(positions["count"]) if positions else 0,

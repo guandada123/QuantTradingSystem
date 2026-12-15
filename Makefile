@@ -26,7 +26,7 @@
 #
 # 要求: macOS + zsh, 每个服务有独立的 .venv 虚拟环境
 
-PROJECT_DIR := /Users/guan/WorkBuddy/QuantTradingSystem
+PROJECT_DIR := $(CURDIR)
 SERVICES    := strategy-service execution-service ai-scheduler
 PYTHON      := $(PROJECT_DIR)/.venv/bin/python
 
@@ -44,7 +44,11 @@ PRECOMMIT := $(PROJECT_DIR)/.venv/bin/pre-commit
 
 # ─── 测试 ───────────────────────────────────────────────────────────────────────
 
-test: test-strategy test-execution test-scheduler  ## 运行所有服务测试
+.PHONY: test-shared
+test: test-shared test-strategy test-quote-provider test-execution test-scheduler  ## 共享与服务测试，行情套件单独运行
+
+test-shared:  ## 根目录共享逻辑及脚本回归
+	"$(PYTHON)" -m pytest tests/ scripts/tests/ --ignore=tests/test_e2e.py --ignore=tests/contracts --ignore=tests/performance -v --tb=short
 
 test-strategy:  ## 运行 strategy-service 测试（跳过 test_quote_provider.py）
 	cd $(PROJECT_DIR)/strategy-service && \

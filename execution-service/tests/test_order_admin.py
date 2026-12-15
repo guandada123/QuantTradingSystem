@@ -95,13 +95,21 @@ def _make_execute_side_effect(returns):
             return MockResult(row=None)
 
         # 订单查询 (单个)
+        # 今日订单统计需优先匹配，因为它也查询 orders。
+        if "FROM orders" in sql and "GROUP BY status" in sql:
+            orders_val = returns.get("orders_today")
+            if orders_val is not None:
+                return MockResult(rows=[MockRow(r) for r in orders_val])
+            return MockResult(rows=[])
+
+        # 订单查询 (单个)
         if "FROM orders WHERE order_id" in sql:
             if "order" in returns:
                 return MockResult(row=MockRow(returns["order"]))
             return MockResult(row=None)
 
         # 订单列表
-        if "FROM orders" in sql and "GROUP BY" not in sql:
+        if "FROM orders" in sql:
             if "orders" in returns:
                 return MockResult(rows=[MockRow(r) for r in returns["orders"]])
             return MockResult(rows=[])
@@ -119,6 +127,7 @@ def _make_execute_side_effect(returns):
                         "total_commission": 0,
                         "total_tax": 0,
                         "total_pnl": 0,
+                        "unlinked_count": 0,
                     }
                 )
             )
@@ -137,13 +146,6 @@ def _make_execute_side_effect(returns):
                     }
                 )
             )
-
-        # 今日订单统计
-        if "FROM orders" in sql and "GROUP BY status" in sql:
-            orders_val = returns.get("orders_today")
-            if orders_val is not None:
-                return MockResult(rows=[MockRow(r) for r in orders_val])
-            return MockResult(rows=[])
 
         return MockResult()
 
@@ -268,6 +270,101 @@ class TestCalculateTradeCost:
 class TestOrderAdmin:
     """OrderAdmin 查询与摘要测试"""
 
+    @pytest.fixture
+    def sqlite_dates(self, monkeypatch):
+        """只在内存测试期间适配原生 SQL 的日期参数，测试结束后恢复。"""
+        import sqlite3
+        from datetime import date, datetime, time
+
+        for kind in (date, datetime, time):
+            monkeypatch.setitem(sqlite3.adapters, (kind, sqlite3.PrepareProtocol), kind.isoformat)
+
+    @pytest.mark.parametrize(
+        "operation", ["create", "execute", "cancel", "stop", "expire", "fill", "reject"]
+    )
+    @pytest.mark.usefixtures("sqlite_dates")
+    def test_order_account_boundary(self, operation, monkeypatch):
+        """测试库故意将未指定账户的订单归入另一账户；不得跨账户写入。"""
+        from services import order_manager as om
+        from sqlalchemy import create_engine, text
+        from sqlalchemy.orm import Session
+
+        monkeypatch.setattr(om.settings, "ALLOW_OFF_HOURS_TRADING", True)
+        engine = create_engine("sqlite://")
+        with Session(engine) as db:
+            db.execute(
+                text(
+                    "CREATE TABLE orders(account_id DEFAULT 'other', order_id, ts_code, direction, "
+                    "order_type, price, quantity, amount, status, filled_price, filled_quantity, "
+                    "filled_amount, commission, tax, order_source, strategy_name, trigger_price, "
+                    "created_at, updated_at, error_message)"
+                )
+            )
+            db.execute(
+                text(
+                    "CREATE TABLE accounts(account_id, available_cash, total_assets, market_value)"
+                )
+            )
+            db.execute(text("INSERT INTO accounts VALUES('sim', 10000, 10000, 0)"))
+            db.execute(
+                text(
+                    "CREATE TABLE trades(account_id, trade_id, order_id, ts_code, direction, price, "
+                    "quantity, amount, commission, tax, trade_date, trade_time, created_at)"
+                )
+            )
+            db.execute(
+                text(
+                    "INSERT INTO orders(account_id,order_id,ts_code,direction,order_type,price,quantity,"
+                    "status,trigger_price,created_at) VALUES(:aid,:oid,'000001.SZ','BUY',:kind,10,100,"
+                    "'PENDING',11,'2000-01-01')"
+                ),
+                [
+                    {"aid": "other", "oid": "foreign", "kind": "LIMIT"},
+                    {"aid": "other", "oid": "foreign-stop", "kind": "STOP"},
+                    {"aid": "sim", "oid": "own", "kind": "LIMIT"},
+                ],
+            )
+            db.commit()
+            mgr = om.OrderManager(db, account_id="sim")
+            assert mgr.get_order("foreign") is None
+            assert [o["order_id"] for o in mgr.list_orders("PENDING")] == ["own"]
+            assert [o["order_id"] for o in mgr.list_orders()] == ["own"]
+            if operation == "create":
+                order = mgr.create_order("000001.SZ", "BUY", price=10, quantity=100)
+                assert mgr.get_order(order.order_id) is not None
+            elif operation == "execute":
+                with patch.object(mgr, "_execute_buy", side_effect=AssertionError("foreign fill")):
+                    assert mgr.execute_order("foreign")["success"] is False
+            elif operation == "cancel":
+                assert mgr.cancel_order("foreign") is False
+                assert mgr.cancel_order("own") is True
+            elif operation == "stop":
+                with patch.object(mgr, "execute_order", side_effect=AssertionError("foreign stop")):
+                    assert mgr.check_stop_orders({"000001.SZ": 12}) == []
+            elif operation == "expire":
+                assert mgr.cancel_expired_orders() == 1
+            elif operation == "reject":
+                mgr._update_order_status("foreign", "REJECTED")
+            else:
+
+                def discard(coro):
+                    coro.close()
+
+                with patch.object(mgr, "_execute_buy"), patch.object(om, "fire_alert", discard):
+                    assert mgr.execute_order("own")["success"] is True
+                assert db.execute(text("SELECT account_id, order_id FROM trades")).all() == [
+                    ("sim", "own")
+                ]
+            assert (
+                db.execute(
+                    text(
+                        "SELECT count(*) FROM orders WHERE account_id='other' AND status='PENDING'"
+                    )
+                ).scalar_one()
+                == 2
+            )
+        engine.dispose()
+
     # ---- get_order ----
 
     def test_get_order_found(self):
@@ -301,6 +398,9 @@ class TestOrderAdmin:
         assert result["direction"] == "BUY"
         assert result["status"] == "FILLED"
         assert result["commission"] == 54.0
+        params = db.execute.call_args.args[1]
+        assert params == {"oid": "ORD_001", "aid": "REAL_001"}
+        assert "AND account_id = :aid" in db.execute.call_args.args[0].text
         db.execute.assert_called_once()
 
     def test_get_order_not_found(self):
@@ -386,6 +486,9 @@ class TestOrderAdmin:
         assert len(result) == 2
         assert result[0]["order_id"] == "ORD_001"
         assert result[1]["order_id"] == "ORD_002"
+        params = db.execute.call_args.args[1]
+        assert params == {"aid": "REAL_001", "limit": 20}
+        assert "WHERE account_id = :aid" in db.execute.call_args.args[0].text
 
     def test_list_orders_with_status_filter(self):
         """按状态过滤订单列表"""
@@ -467,6 +570,7 @@ class TestOrderAdmin:
             "total_commission": 150.0,
             "total_tax": 100.0,
             "total_pnl": 20000.0,
+            "unlinked_count": 1,
         }
         positions = {
             "count": 3,
@@ -507,6 +611,77 @@ class TestOrderAdmin:
         assert summary["account"]["day_pnl"] == 20000.0
         assert len(summary["orders_today"]) == 2
         assert summary["orders_today"][0]["status"] == "FILLED"
+        queries = [str(call.args[0].text) for call in db.execute.call_args_list]
+        params = [call.args[1] for call in db.execute.call_args_list]
+        for query, values, table in zip(queries[:3], params[:3], ("trades", "positions", "orders")):
+            assert f"FROM {table}" in query
+            assert "account_id = :aid" in query
+            assert values["aid"] == "REAL_001"
+
+    @pytest.mark.usefixtures("sqlite_dates")
+    def test_daily_summary_is_account_scoped_in_sqlite(self):
+        """真实 SQL 查询不能把其他账户的成交、持仓和订单加入摘要。"""
+        from datetime import date
+
+        from sqlalchemy import create_engine, text
+
+        engine = create_engine("sqlite://")
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "CREATE TABLE trades(account_id, trade_date, amount, commission, tax, profit_loss, order_id)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE TABLE positions(account_id, total_quantity, market_value, profit_loss)"
+                )
+            )
+            conn.execute(text("CREATE TABLE orders(account_id, status, created_at)"))
+            conn.execute(
+                text(
+                    "CREATE TABLE accounts(account_id, available_cash, total_assets, market_value, day_profit_loss)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO trades VALUES('REAL_001', :d, 100, 5, 1, -10, NULL), ('SIM_001', :d, 900, 5, 2, -90, 'sim-order')"
+                ),
+                {"d": date.today().isoformat()},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO positions VALUES('REAL_001', 100, 1000, -20), ('SIM_001', 200, 8000, -80)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO orders VALUES('REAL_001', 'FILLED', :d), ('SIM_001', 'REJECTED', :d)"
+                ),
+                {"d": date.today().isoformat()},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO accounts VALUES('REAL_001', 500, 1500, 1000, -20), ('SIM_001', 9000, 17000, 8000, -80)"
+                )
+            )
+            summary = OrderAdmin(conn, "REAL_001").get_daily_summary()
+            assert summary["trades"] == {
+                "count": 1,
+                "total_amount": 100.0,
+                "total_commission": 5.0,
+                "total_tax": 1.0,
+                "total_pnl": -10.0,
+                "unlinked_count": 1,
+            }
+            assert summary["positions"] == {
+                "count": 1,
+                "total_market_value": 1000.0,
+                "total_unrealized_pnl": -20.0,
+            }
+            assert summary["orders_today"] == [{"status": "FILLED", "count": 1}]
+            assert summary["account"]["available_cash"] == 500.0
+        engine.dispose()
 
     def test_daily_summary_no_trades(self):
         """无成交时的每日摘要"""
