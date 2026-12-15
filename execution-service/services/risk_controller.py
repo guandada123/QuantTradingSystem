@@ -1,6 +1,8 @@
 """
 风险控制器
 交易风险检查、止损止盈监控、仓位限制、熔断机制、DB持久化
+
+熔断状态机已拆至 services.circuit_breaker，本模块重新导出以保持导入路径兼容。
 """
 
 import logging
@@ -13,83 +15,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .alert_utils import fire_alert
+from .circuit_breaker import CircuitBreaker, circuit_breaker
 
 logger = logging.getLogger(__name__)
 
-
-class CircuitBreaker:
-    """交易熔断器 — 连续止损后自动暂停交易"""
-
-    def __init__(self, max_consecutive_losses: int = 3, cooldown_minutes: int = 30):
-        self.max_consecutive_losses = max_consecutive_losses
-        self.cooldown_minutes = cooldown_minutes
-        self._consecutive_losses = 0
-        self._is_open = False
-        self._opened_at: datetime | None = None
-
-    def record_loss(self):
-        """记录一次止损事件"""
-        self._consecutive_losses += 1
-        if self._consecutive_losses >= self.max_consecutive_losses:
-            self._is_open = True
-            self._opened_at = datetime.now()
-            logger.warning(
-                f"熔断触发！连续{self._consecutive_losses}次止损，暂停交易{self.cooldown_minutes}分钟"
-            )
-
-    def record_profit(self):
-        """记录盈利，重置计数"""
-        self._consecutive_losses = 0
-
-    def is_allowed(self) -> bool:
-        """检查是否允许交易"""
-        if not self._is_open:
-            return True
-        if self._opened_at is None:
-            return True
-        elapsed = (datetime.now() - self._opened_at).total_seconds() / 60
-        if elapsed >= self.cooldown_minutes:
-            # 冷却到期，自动恢复
-            self._is_open = False
-            self._consecutive_losses = 0
-            self._opened_at = None
-            logger.info("熔断冷却结束，恢复交易")
-            return True
-        return False
-
-    def reset(self):
-        """手动重置熔断器"""
-        self._consecutive_losses = 0
-        self._is_open = False
-        self._opened_at = None
-        logger.info("熔断器已手动重置")
-
-    @property
-    def status(self) -> dict[str, Any]:
-        return {
-            "is_open": self._is_open,
-            "consecutive_losses": self._consecutive_losses,
-            "opened_at": self._opened_at.isoformat() if self._opened_at else None,
-            "cooldown_remaining_minutes": max(
-                0,
-                round(
-                    (
-                        self.cooldown_minutes
-                        - (datetime.now() - self._opened_at).total_seconds() / 60
-                    ),
-                    1,
-                ),
-            )
-            if self._opened_at and self._is_open
-            else 0,
-        }
-
-
-# 全局熔断器实例
-circuit_breaker = CircuitBreaker(
-    max_consecutive_losses=settings.CB_CONSECUTIVE_LOSSES,
-    cooldown_minutes=settings.CB_COOLDOWN_MINUTES,
-)
+__all__ = ["CircuitBreaker", "RiskController", "circuit_breaker"]
 
 
 class RiskController:
@@ -382,69 +312,40 @@ class RiskController:
                     threshold_value=self.stop_loss_ratio,
                     actual_value=sl_result["loss_ratio"],
                 )
-
-                # 飞书告警
-                try:
-                    from services.feishu_alert import get_alert_service
-
-                    alert_svc = get_alert_service()
-                    fire_alert(
-                        alert_svc.send_risk_triggered(ts_code, "止损触发", sl_result["message"])
-                    )
-                    fire_alert(
-                        alert_svc.send_position_alert(
-                            {
-                                "ts_code": ts_code,
-                                "cost_price": cost_price,
-                                "current_price": current_price,
-                                "quantity": total_quantity,
-                            },
-                            "止损触发",
-                        )
-                    )
-                except Exception as e:
-                    logger.debug(f"止损告警发送失败: {e}")
-
+                self._send_signal_alerts(
+                    "STOP_LOSS",
+                    ts_code,
+                    cost_price,
+                    current_price,
+                    total_quantity,
+                    sl_result["message"],
+                )
                 # 自动执行平仓
                 if settings.AUTO_EXECUTE_STOP_LOSS and available_quantity > 0:
-                    try:
-                        from services.position_manager import PositionManager
-
-                        pm = PositionManager(
-                            db=self.db,
-                            account_id=self.account_id,
-                            commission_rate=0.0003,
-                            min_commission=5.0,
-                            tax_rate=0.001,
+                    close_result = self._auto_close_position(
+                        ts_code, available_quantity, current_price, "止损"
+                    )
+                    if close_result is not None:
+                        executed.append(
+                            {
+                                "ts_code": ts_code,
+                                "action": "STOP_LOSS_EXECUTED",
+                                "quantity": available_quantity,
+                                "price": current_price,
+                                "pnl": close_result.get("profit_loss", 0),
+                            }
                         )
-                        close_result = pm.close_position(
-                            ts_code=ts_code, quantity=available_quantity, price=current_price
+                        circuit_breaker.record_loss()
+                        self.log_risk_event(
+                            event_type="STOP_LOSS_EXECUTED",
+                            severity="HIGH",
+                            ts_code=ts_code,
+                            description=f"止损自动平仓: {available_quantity}股 @{current_price}",
+                            action_taken="AUTO_CLOSE",
                         )
-                        if close_result["success"]:
-                            executed.append(
-                                {
-                                    "ts_code": ts_code,
-                                    "action": "STOP_LOSS_EXECUTED",
-                                    "quantity": available_quantity,
-                                    "price": current_price,
-                                    "pnl": close_result.get("profit_loss", 0),
-                                }
-                            )
-                            circuit_breaker.record_loss()
-                            self.log_risk_event(
-                                event_type="STOP_LOSS_EXECUTED",
-                                severity="HIGH",
-                                ts_code=ts_code,
-                                description=f"止损自动平仓: {available_quantity}股 @{current_price}",
-                                action_taken="AUTO_CLOSE",
-                            )
-                            logger.info(
-                                f"止损自动平仓: {ts_code} {available_quantity}股 @{current_price}"
-                            )
-                        else:
-                            logger.error(f"止损平仓失败: {ts_code} - {close_result.get('error')}")
-                    except Exception as e:
-                        logger.error(f"止损平仓异常: {ts_code} - {e}")
+                        logger.info(
+                            f"止损自动平仓: {ts_code} {available_quantity}股 @{current_price}"
+                        )
 
             # 止盈检查
             tp_result = self.check_take_profit(ts_code, cost_price, current_price)
@@ -458,64 +359,40 @@ class RiskController:
                     threshold_value=self.take_profit_ratio,
                     actual_value=tp_result["profit_ratio"],
                 )
-
-                # 飞书告警
-                try:
-                    from services.feishu_alert import get_alert_service
-
-                    alert_svc = get_alert_service()
-                    fire_alert(
-                        alert_svc.send_position_alert(
-                            {
-                                "ts_code": ts_code,
-                                "cost_price": cost_price,
-                                "current_price": current_price,
-                                "quantity": total_quantity,
-                            },
-                            "止盈触发",
-                        )
-                    )
-                except Exception as e:
-                    logger.debug(f"止盈告警发送失败: {e}")
-
+                self._send_signal_alerts(
+                    "TAKE_PROFIT",
+                    ts_code,
+                    cost_price,
+                    current_price,
+                    total_quantity,
+                    tp_result["message"],
+                )
                 # 自动执行平仓
                 if settings.AUTO_EXECUTE_TAKE_PROFIT and available_quantity > 0:
-                    try:
-                        from services.position_manager import PositionManager
-
-                        pm = PositionManager(
-                            db=self.db,
-                            account_id=self.account_id,
-                            commission_rate=0.0003,
-                            min_commission=5.0,
-                            tax_rate=0.001,
+                    close_result = self._auto_close_position(
+                        ts_code, available_quantity, current_price, "止盈"
+                    )
+                    if close_result is not None:
+                        executed.append(
+                            {
+                                "ts_code": ts_code,
+                                "action": "TAKE_PROFIT_EXECUTED",
+                                "quantity": available_quantity,
+                                "price": current_price,
+                                "pnl": close_result.get("profit_loss", 0),
+                            }
                         )
-                        close_result = pm.close_position(
-                            ts_code=ts_code, quantity=available_quantity, price=current_price
+                        circuit_breaker.record_profit()
+                        self.log_risk_event(
+                            event_type="TAKE_PROFIT_EXECUTED",
+                            severity="MEDIUM",
+                            ts_code=ts_code,
+                            description=f"止盈自动平仓: {available_quantity}股 @{current_price}",
+                            action_taken="AUTO_CLOSE",
                         )
-                        if close_result["success"]:
-                            executed.append(
-                                {
-                                    "ts_code": ts_code,
-                                    "action": "TAKE_PROFIT_EXECUTED",
-                                    "quantity": available_quantity,
-                                    "price": current_price,
-                                    "pnl": close_result.get("profit_loss", 0),
-                                }
-                            )
-                            circuit_breaker.record_profit()
-                            self.log_risk_event(
-                                event_type="TAKE_PROFIT_EXECUTED",
-                                severity="MEDIUM",
-                                ts_code=ts_code,
-                                description=f"止盈自动平仓: {available_quantity}股 @{current_price}",
-                                action_taken="AUTO_CLOSE",
-                            )
-                            logger.info(
-                                f"止盈自动平仓: {ts_code} {available_quantity}股 @{current_price}"
-                            )
-                    except Exception as e:
-                        logger.error(f"止盈平仓异常: {ts_code} - {e}")
+                        logger.info(
+                            f"止盈自动平仓: {ts_code} {available_quantity}股 @{current_price}"
+                        )
 
         return {
             "alerts": alerts,
@@ -523,6 +400,61 @@ class RiskController:
             "total_alerts": len(alerts),
             "total_executed": len(executed),
         }
+
+    def _send_signal_alerts(
+        self,
+        signal_type: str,
+        ts_code: str,
+        cost_price: float,
+        current_price: float,
+        total_quantity: int,
+        message: str,
+    ) -> None:
+        """发送止损/止盈飞书告警；止损额外发送风控触发告警，异常只记 debug。"""
+        label = "止损" if signal_type == "STOP_LOSS" else "止盈"
+        try:
+            from services.feishu_alert import get_alert_service
+
+            alert_svc = get_alert_service()
+            if signal_type == "STOP_LOSS":
+                fire_alert(alert_svc.send_risk_triggered(ts_code, f"{label}触发", message))
+            fire_alert(
+                alert_svc.send_position_alert(
+                    {
+                        "ts_code": ts_code,
+                        "cost_price": cost_price,
+                        "current_price": current_price,
+                        "quantity": total_quantity,
+                    },
+                    f"{label}触发",
+                )
+            )
+        except Exception as e:
+            logger.debug(f"{label}告警发送失败: {e}")
+
+    def _auto_close_position(
+        self, ts_code: str, quantity: int, price: float, label: str
+    ) -> dict[str, Any] | None:
+        """自动平仓；成功返回平仓结果，失败或异常返回 None。"""
+        if self.db is None:
+            return None
+        try:
+            from services.position_manager import PositionManager
+
+            pm = PositionManager(
+                db=self.db,
+                account_id=self.account_id,
+                commission_rate=0.0003,
+                min_commission=5.0,
+                tax_rate=0.001,
+            )
+            close_result = pm.close_position(ts_code=ts_code, quantity=quantity, price=price)
+            if close_result["success"]:
+                return close_result
+            logger.error(f"{label}平仓失败: {ts_code} - {close_result.get('error')}")
+        except Exception as e:
+            logger.error(f"{label}平仓异常: {ts_code} - {e}")
+        return None
 
     def log_risk_event(
         self,
