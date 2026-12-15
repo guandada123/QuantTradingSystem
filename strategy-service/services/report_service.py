@@ -10,6 +10,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from .report_instruments import TRADABLE_BOARDS, classify_board, normalize_ts_code
+
 logger = logging.getLogger(__name__)
 
 # 日报/周报/月报默认策略列表（11 策略全量同台竞技）
@@ -26,20 +28,6 @@ DEFAULT_STRATEGIES = [
     "vbm",
     "vpb",  # 2 高级
 ]
-
-
-def normalize_ts_code(ts_code: str) -> str:
-    """归一化股票代码为标准格式 ts_code (如 002636.SZ)
-
-    兼容 daily_kline 表中混用的非标格式: SZ002636/SH603002 -> 002636.SZ/603002.SH
-    """
-    s = ts_code.strip().upper()
-    if "." in s:
-        return s
-    if len(s) >= 8 and s[:2] in ("SZ", "SH", "BJ"):
-        mkt, num = s[:2], s[2:]
-        return f"{num}.{mkt}"
-    return s
 
 
 def _exclude_banned(codes: list[str]) -> tuple[list[str], bool]:
@@ -74,44 +62,6 @@ def _exclude_banned(codes: list[str]) -> tuple[list[str], bool]:
         # 名称源不可用时如实标注，由调用方在日志里写明"ST未过滤"
         logger.warning(f"[ReportService] ST 过滤失败(跳过名称层): {e}")
     return codes, st_filtered
-
-
-# 用户实盘可交易的板块（USER.md「仅主板/中小板」）。
-# 与 _exclude_banned 的**排除**逻辑刻意区分开：回测样本池要全（保证统计功效），
-# 但输出给晚报的 Top5 必须让"策略好不好"和"你能不能买"分开呈现，
-# 不能让禁买板块的条目混在可交易条目里被默认当成推荐。
-TRADABLE_BOARDS: frozenset[str] = frozenset({"沪主板", "深主板", "深主板(原中小板)"})
-
-
-def classify_board(ts_code: str) -> str:
-    """按代码前缀判定板块。
-
-    2026-09-04 加：创业板 300/301 一直有规则冲突 —— USER.md 写「不碰创业板」
-    （实盘口径），而 sim_trade.py 2026-07-29 已放开创业板（模拟盘口径）。
-    两边都是用户自己的规则，过滤掉任何一边都会毁掉另一边的信息：
-      - 过滤创业板 → 回测池缩水、统计功效下降，且模拟盘也用不了
-      - 不过滤      → 晚报 Top5 会静默推荐实盘不能买的标的
-    故**改为标注**：每条 Top5 附上 board，summary 汇总非主板条数，
-    由下游（晚报/模拟盘）各自按自己的口径消费。
-    """
-    code, _, suffix = str(ts_code).partition(".")
-    if suffix == "BJ" or code.startswith(("43", "83", "87", "88", "92")):
-        return "北交所"
-    if suffix == "SH":
-        if code.startswith(("688", "689")):
-            return "科创板"
-        if code.startswith("900"):
-            return "沪B股"
-        return "沪主板"
-    if suffix == "SZ":
-        if code.startswith(("300", "301")):
-            return "创业板"
-        if code.startswith(("002", "003", "004")):
-            return "深主板(原中小板)"
-        if code.startswith("200"):
-            return "深B股"
-        return "深主板"
-    return "未知"
 
 
 class ReportService:
