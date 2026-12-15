@@ -10,6 +10,7 @@ services:
   strategy-service:
     environment:
       - ENV=test
+      - JWT_SECRET_KEY=qts-e2e-dummy-secret
       - LOG_LEVEL=DEBUG
       - ALLOW_OFF_HOURS_TRADING=true
       - DEEPSEEK_API_KEY=

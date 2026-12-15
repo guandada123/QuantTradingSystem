@@ -233,6 +233,7 @@ jobs:
       - name: Run E2E tests
         env:
           QTS_ISOLATED_STACK: "1"
+          JWT_SECRET_KEY: qts-e2e-dummy-secret
         run: pytest tests/test_e2e.py -v --tb=short
       - name: Cleanup isolated Docker Compose stack
         if: always()
