@@ -2,14 +2,36 @@ name: Build & Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "rel-*"]
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   build-services:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        service: [strategy-service, execution-service, ai-scheduler, dashboard]
+        # 2026-12-15 修正：不同服务的 Dockerfile 对构建上下文要求不同
+        #   execution-service / ai-scheduler 需要仓库根上下文（COPY pyproject.toml + shared/）
+        #   strategy-service / dashboard 以自身目录为上下文
+        # 此前统一用 ./${{ matrix.service }} 作上下文，前两者构建必失败；
+        # 且触发条件只有 v*，而仓库发布 tag 一直是 rel-*，工作流从未运行过。
+        include:
+          - service: strategy-service
+            context: ./strategy-service
+            dockerfile: ./strategy-service/Dockerfile
+          - service: execution-service
+            context: .
+            dockerfile: ./execution-service/Dockerfile
+          - service: ai-scheduler
+            context: .
+            dockerfile: ./ai-scheduler/Dockerfile
+          - service: dashboard
+            context: ./dashboard
+            dockerfile: ./dashboard/Dockerfile
 
     steps:
       - name: Checkout
@@ -32,17 +54,19 @@ jobs:
           images: ghcr.io/${{ github.repository }}/${{ matrix.service }}
           tags: |
             type=ref,event=tag
+            type=match,pattern=rel-(.*),group=1
             type=sha,prefix=
 
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: ./${{ matrix.service }}
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
       - name: Generate build summary
         run: |

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.3.0] - 2026-12-15
+
+发布日期：2026-12-15｜对应 tag：`rel-0.3.0`｜发布记录：`docs/releases/2026-12-15-rel-0.3.0.md`
+
+### 发布流程修复
+- `.github/workflows/build.yml`：触发条件补 `rel-*`（仓库发布 tag 一直是 `rel-*`，旧的 `v*` 从未匹配，
+  工作流一次都没跑过）；按服务区分构建上下文（execution-service / ai-scheduler 需仓库根上下文，
+  strategy-service / dashboard 用自身目录）；补 `packages: write` 权限；发布 tag 同时产出 `0.3.0` 镜像标签。
+- `Makefile` `check-deploy`：修掉两处恒失败误报并保持可证伪——
+  dev-secret 扫描排除 `tests/` 与 `__pycache__`（原先把测试默认值当违规）；
+  硬编码密钥扫描改为真实令牌形态 `sk-[A-Za-z0-9_-]{16,}` 且排除测试
+  （原先把 `shared/middleware.py` 的脱敏正则与 docstring 示例当违规）。
+
+### 测试与数据库隔离（PR #81，合并提交 `d53cbfd`）
+- 单元测试使用独立测试库/网络，禁止触碰生产库与外部通知；新增独立 E2E compose 覆盖层并对齐 JWT 配置。
+- 依赖约束对齐（pydantic-core / Python 3.12 相关），修正 mypy 注解与迁移元数据检查。
+- 迁移文档：`docs/migrations/2026-12-15_order_trigger_price.sql`（新增 `orders.trigger_price`）。
+
+### 重构（PR #82，合并提交 `3b97045`）
+- `position_manager`：批量 `UPDATE ... FROM (VALUES ...)` 更新持仓价格（保留原异常与空输入语义）。
+- `circuit_breaker` 独立成模块，去重出场信号处理；`risk_controller` 行为不变。
+- `position_manager` 拆分为门面 + `position_trader` / `position_admin`。
+- `advanced_risk_rules` 拆分为 models / state / entry_rules / holding_rules / holdings / card + 入口门面。
+- `miniqmt_connector` 拆分为 models / callback / trading_mixin / query_mixin + 连接器门面。
+- 全部保留原模块导入路径与对象身份（`__all__` + re-export），无生产路由/Dockerfile/依赖变更。
+
+### 版本
+- `pyproject.toml`、`uv.lock`、`requirements.lock`、`k8s/*` 镜像标签：0.2.0 → 0.3.0。
+
 ## [2026-10-29] 勘误：411b4715「时区错位修复」的真实影响面（审计自纠）
 
 提交 411b4715 的描述把该缺陷写成「生产窗口错到北京 23:00–01:00、缓存会掩盖当天新数据」，

@@ -187,9 +187,12 @@ check-deploy:  ## 部署前安全检查（密钥泄露 / 开发配置遗留）
 	@echo "=== 部署前安全检查 ==="
 	@! grep -r "dev-secret-change-in-production" $(PROJECT_DIR)/strategy-service \
 		$(PROJECT_DIR)/execution-service $(PROJECT_DIR)/ai-scheduler \
-		--include="*.py" 2>/dev/null && echo "✅ dev-secret 未在生产代码中出现" \
+		--include="*.py" --exclude-dir=tests --exclude-dir=__pycache__ 2>/dev/null \
+		&& echo "✅ dev-secret 未在生产代码中出现" \
 		|| (echo "❌ dev-secret 残留！禁止部署" && exit 1)
-	@! grep -r "sk-" $(PROJECT_DIR)/shared --include="*.py" 2>/dev/null | grep -v "test_\|#\|os.environ\|getenv" && echo "✅ 无硬编码 API key" \
+	@! grep -rE "sk-[A-Za-z0-9_-]{16,}" $(PROJECT_DIR)/shared \
+		--include="*.py" --exclude-dir=tests --exclude-dir=__pycache__ 2>/dev/null \
+		&& echo "✅ 无硬编码 API key" \
 		|| (echo "❌ 检测到硬编码 API key！禁止部署" && exit 1)
 	@! grep -r "CHANGE_ME\|your-" $(PROJECT_DIR)/k8s --include="*.yaml" 2>/dev/null && echo "✅ K8s 配置无占位符残留" \
 		|| (echo "❌ K8s 配置有占位符未替换！" && exit 1)

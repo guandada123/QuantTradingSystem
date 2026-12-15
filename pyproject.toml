@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quant-trading-system"
-version = "0.2.0"
+version = "0.3.0"
 description = "A股超短线量化交易系统 — 微服务 + 多智能体 AI"
 readme = "README.md"
 license = { text = "MIT" }
