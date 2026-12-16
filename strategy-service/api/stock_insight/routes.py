@@ -1,69 +1,23 @@
-"""
-Stock Insight 选股API路由
-提供主板精选、理性10选股、ML增强扫描的API接口
-"""
+"""Stock Insight API 路由：触发扫描、查询结果、类型列表与健康检查。"""
 
 import uuid
 from datetime import datetime
-from typing import Any
 
 from core.config import settings
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
-from pydantic import BaseModel, Field
 from services.data_service import DataService
 from services.stock_insight_engine import get_stock_insight_engine
 
 from shared.exceptions import StrategyException, StrategyExecutionError
 from shared.structured_log import get_logger
 
-logger = get_logger(__name__)
+from .schemas import LatestResult, ScanRequest, ScanResult
+from .state import _scan_results
+from .tasks import _execute_real_time_scan, _execute_scan_task
+
+logger = get_logger("api.stock_insight")
+
 router = APIRouter()
-
-# 内存存储扫描结果（生产环境应使用Redis）
-_scan_results: dict[str, dict[str, Any]] = {}
-_scan_tasks: dict[str, Any] = {}
-
-
-# ==================== 请求/响应模型 ====================
-
-
-class ScanRequest(BaseModel):
-    """扫描请求模型"""
-
-    scan_type: str = Field(
-        default="mainboard",
-        description="扫描类型: mainboard(主板精选), rational(理性10选股), ml(ML增强扫描)",
-    )
-    top_n: int = Field(default=10, ge=1, le=50, description="返回股票数量")
-    owned_codes: list[str] | None = Field(default=None, description="已持仓代码列表")
-    mode: str | None = Field(
-        default="mainboard", description="ML扫描模式: mainboard(主板)或all(全市场)"
-    )
-
-
-class ScanResult(BaseModel):
-    """扫描结果模型"""
-
-    scan_id: str = Field(description="扫描任务ID")
-    scan_type: str = Field(description="扫描类型")
-    status: str = Field(description="状态: pending/running/completed/failed")
-    created_at: str = Field(description="创建时间")
-    completed_at: str | None = Field(default=None, description="完成时间")
-    total_stocks: int | None = Field(default=0, description="选中股票数量")
-    stocks: list[dict[str, Any]] | None = Field(default=None, description="股票列表")
-    error: str | None = Field(default=None, description="错误信息")
-
-
-class LatestResult(BaseModel):
-    """最新结果模型"""
-
-    scan_type: str = Field(description="扫描类型")
-    timestamp: str = Field(description="结果时间")
-    stocks: list[dict[str, Any]] = Field(description="股票列表")
-    total: int = Field(description="股票数量")
-
-
-# ==================== API路由 ====================
 
 
 @router.post("/scan", response_model=ScanResult)
@@ -244,127 +198,6 @@ async def get_scan_types():
             },
         ],
     }
-
-
-# ==================== 后台任务 ====================
-
-
-async def _execute_scan_task(
-    scan_id: str,
-    scan_type: str,
-    top_n: int,
-    owned_codes: list[str] | None = None,
-    mode: str = "mainboard",
-):
-    """执行扫描任务（后台运行）"""
-    try:
-        # 更新状态为运行中
-        _scan_results[scan_id]["status"] = "running"
-        logger.info("开始执行扫描任务", scan_id=scan_id)
-
-        # 初始化数据服务和引擎
-        ds = DataService(tushare_token=settings.TUSHARE_TOKEN or None)
-        engine = get_stock_insight_engine(ds)
-
-        if not engine:
-            raise StrategyExecutionError("选股引擎初始化失败", code="ENGINE_INIT_FAILED")
-
-        # 根据扫描类型执行不同的算法
-        stocks: list[dict[str, Any]] = []
-
-        if scan_type == "mainboard":
-            stocks = engine.scan_mainboard(top_n=top_n, owned_codes=owned_codes)
-        elif scan_type == "rational":
-            stocks = engine.scan_rational(top_n=top_n)
-        elif scan_type == "ml":
-            stocks = engine.scan_ml(mode=mode, top_n=top_n)
-        else:
-            raise StrategyExecutionError(f"不支持的扫描类型: {scan_type}", code="INVALID_SCAN_TYPE")
-
-        # 更新结果
-        _scan_results[scan_id].update(
-            {
-                "status": "completed",
-                "completed_at": datetime.now().isoformat(),
-                "total_stocks": len(stocks),
-                "stocks": stocks,
-                "error": None,
-            }
-        )
-
-        logger.info("扫描任务完成", scan_id=scan_id, count=len(stocks))
-
-    except StrategyExecutionError as e:
-        logger.error("扫描任务失败", scan_id=scan_id, error=str(e))
-        _scan_results[scan_id].update(
-            {
-                "status": "failed",
-                "completed_at": datetime.now().isoformat(),
-                "total_stocks": 0,
-                "stocks": None,
-                "error": str(e),
-            }
-        )
-    except Exception as e:
-        logger.error("扫描任务意外失败", scan_id=scan_id, error=str(e))
-        _scan_results[scan_id].update(
-            {
-                "status": "failed",
-                "completed_at": datetime.now().isoformat(),
-                "total_stocks": 0,
-                "stocks": None,
-                "error": str(e),
-            }
-        )
-
-
-async def _execute_real_time_scan(engine, scan_type: str, limit: int) -> list[dict[str, Any]]:
-    """执行实时扫描"""
-    try:
-        if scan_type == "mainboard":
-            stocks: list[dict[str, Any]] = engine.scan_mainboard(top_n=limit)
-        elif scan_type == "rational":
-            stocks = engine.scan_rational(top_n=limit)
-        elif scan_type == "ml":
-            stocks = engine.scan_ml(mode="mainboard", top_n=limit)
-        else:
-            stocks = []
-
-        return stocks
-
-    except Exception as e:
-        logger.error("实时扫描失败", scan_type=scan_type, error=str(e))
-        return []
-
-
-# ==================== 定时清理任务 ====================
-
-
-def cleanup_old_scans():
-    """清理旧的扫描结果"""
-    try:
-        current_time = datetime.now()
-        scan_ids_to_remove: list[str] = []
-
-        for scan_id, result in _scan_results.items():
-            created_at = datetime.fromisoformat(result["created_at"])
-            age_hours = (current_time - created_at).total_seconds() / 3600
-
-            # 清理24小时前的扫描结果
-            if age_hours > 24:
-                scan_ids_to_remove.append(scan_id)
-
-        for scan_id in scan_ids_to_remove:
-            del _scan_results[scan_id]
-
-        if scan_ids_to_remove:
-            logger.info("清理旧的扫描结果", count=len(scan_ids_to_remove))
-
-    except Exception as e:
-        logger.warning("清理扫描结果失败", error=str(e))
-
-
-# ==================== 健康检查 ====================
 
 
 @router.get("/health")
