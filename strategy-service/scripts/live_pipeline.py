@@ -28,11 +28,15 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TypeVar
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+_SCRIPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_SCRIPT_SERVICE_DIR))
+sys.path.insert(0, str(_SCRIPT_SERVICE_DIR.parent))
 
 from services.param_grids import get_stock_params
 from services.signals import generate_signals
 from sqlalchemy import create_engine, text
+
+from shared.stock_symbol import normalize_ts_code
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -226,20 +230,6 @@ def read_claw_watchlist() -> list:
     """读取 Claw 观察列表，保留历史 list 返回契约。"""
     value, _ = _read_claw_source("watchlist.json", _valid_watchlist, [])
     return value
-
-
-def normalize_ts_code(code: str) -> str:
-    """规范化 A 股代码为 ts_code（6/9/5→SH，0/2/3→SZ，4/8→BJ；保留已带后缀）。"""
-    code = str(code).strip().upper()
-    if not code or "." in code:
-        return code
-    if code.startswith(("0", "2", "3")):
-        return f"{code}.SZ"
-    if code.startswith(("6", "9", "5")):
-        return f"{code}.SH"
-    if code.startswith(("4", "8")):
-        return f"{code}.BJ"
-    return f"{code}.SH"
 
 
 def build_stock_list(snapshot: dict | None = None) -> list[dict]:

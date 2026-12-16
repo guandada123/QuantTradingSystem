@@ -8,6 +8,8 @@ from typing import Any
 from models.strategy import Strategy
 from repositories.strategy_repo import strategy_repo
 
+from shared.stock_symbol import normalize_ts_code
+
 logger = logging.getLogger(__name__)
 
 
@@ -60,9 +62,8 @@ class StrategyMarketService:
         }
         strat_name = strategy_map.get(strategy_id, "ma-cross")
 
-        # 标准化股票代码，兼容前端传 000001 / 600519
-        if "." not in ts_code:
-            ts_code = f"{ts_code}.SH" if ts_code.startswith("6") else f"{ts_code}.SZ"
+        # 标准化股票代码，兼容前端传 000001 / 600519 / 920002 / 830799
+        ts_code = normalize_ts_code(ts_code)
 
         try:
             from datetime import date, timedelta

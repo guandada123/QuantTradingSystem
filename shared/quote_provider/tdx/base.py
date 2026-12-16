@@ -5,6 +5,8 @@ import os
 from datetime import datetime
 from typing import Any
 
+from shared.stock_symbol import normalize_ts_code
+
 from .contracts import _TdxQuoteProviderContract
 
 logger = logging.getLogger("shared.quote_provider.tdx")
@@ -49,16 +51,7 @@ class _BaseMixin(_TdxQuoteProviderContract):
 
     def _normalize_code(self, code: str) -> str:
         """规范化证券代码"""
-        code = code.strip().upper()
-        if "." in code:
-            return code
-        if code.startswith("6") or code.startswith("9"):
-            return f"{code}.SH"
-        if code.startswith("0") or code.startswith("3") or code.startswith("2"):
-            return f"{code}.SZ"
-        if code.startswith("4") or code.startswith("8"):
-            return f"{code}.BJ"
-        return code
+        return normalize_ts_code(code, fallback_suffix=None)
 
     def _format_quote(self, ts_code: str, raw: dict) -> dict[str, Any]:
         """格式化行情数据"""

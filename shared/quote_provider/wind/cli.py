@@ -6,6 +6,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from shared.stock_symbol import normalize_ts_code
+
 logger = logging.getLogger("shared.quote_provider.wind")
 
 WIND_CLI = Path(
@@ -86,17 +88,8 @@ def _to_int(v) -> int | None:
 
 
 def _ts_code_to_wind(ts_code: str) -> str:
-    """将 ts_code 转为 Wind 标准码（QTS 用 .SH/.SZ 格式，Wind 也用同样格式）"""
-    code = ts_code.strip()
-    if "." not in code:
-        if code.startswith(("6", "9")):
-            return f"{code}.SH"
-        elif code.startswith(("0", "3")):
-            return f"{code}.SZ"
-        elif code.startswith(("8", "4")):
-            return f"{code}.BJ"
-        return code
-    return code
+    """将 ts_code 转为 Wind 标准码（QTS 与 Wind 均用 .SH/.SZ/.BJ 后缀）"""
+    return normalize_ts_code(ts_code, fallback_suffix=None)
 
 
 def _plain_code(ts_code: str) -> str:
