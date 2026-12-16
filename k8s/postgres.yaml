@@ -107,14 +107,7 @@ spec:
         - name: postgres-data
           persistentVolumeClaim:
             claimName: postgres-pvc
----
-# Init SQL ConfigMap
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: postgres-init
-  namespace: quant-trading
-data:
-  init.sql: |
-    -- Will be populated by deploy script from docs/init.sql
-    CREATE EXTENSION IF NOT EXISTS timescaledb;
+# 注意：postgres-init ConfigMap 由 k8s/deploy.sh:update_postgres_init 在 apply 本文件之前
+# 从 docs/init.sql（716 行真源）生成，不再在清单里放同名占位 ConfigMap —— 否则
+# kubectl apply -f postgres.yaml 会在 update_postgres_init 之后把真 init.sql 覆盖成占位内容，
+# 新集群建库只有一条 CREATE EXTENSION，业务表全缺。validate_k8s.py 将其列为外部 ConfigMap。

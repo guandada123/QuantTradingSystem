@@ -57,6 +57,12 @@ warnings = []
 # 不作为 YAML 清单入库；校验器静态扫描时需将其视为已提供，避免永久 6 条误报。
 EXTERNAL_SECRET_NAMES = frozenset({"quant-secrets"})
 
+# 由 k8s/deploy.sh:update_postgres_init 在 apply_database_infra 之前从 docs/init.sql 生成
+# （kubectl create configmap postgres-init --from-file=init.sql=docs/init.sql）。
+# 2026-12-16 审计：旧清单 postgres.yaml 末尾带同名占位 ConfigMap，apply 时会覆盖刚生成的真
+# init.sql（新集群只建 timescaledb 扩展、业务表全缺）；已删占位并在此登记为外部 ConfigMap。
+EXTERNAL_CONFIGMAP_NAMES = frozenset({"postgres-init"})
+
 
 def report(level, file_name, doc_index, kind, name, msg):
     entry = {
@@ -297,7 +303,7 @@ def check_config_secret_refs(flat_docs):
             c_name = c.get("name", "<unknown>")
             for env_from in c.get("envFrom", []):
                 cm_ref = env_from.get("configMapRef", {}).get("name")
-                if cm_ref and cm_ref not in cm_names:
+                if cm_ref and cm_ref not in cm_names and cm_ref not in EXTERNAL_CONFIGMAP_NAMES:
                     report(
                         "ERROR",
                         fp,
@@ -321,7 +327,7 @@ def check_config_secret_refs(flat_docs):
         volumes = doc.get("spec", {}).get("template", {}).get("spec", {}).get("volumes", [])
         for v in volumes:
             cm_vol = v.get("configMap", {}).get("name")
-            if cm_vol and cm_vol not in cm_names:
+            if cm_vol and cm_vol not in cm_names and cm_vol not in EXTERNAL_CONFIGMAP_NAMES:
                 report(
                     "ERROR",
                     fp,

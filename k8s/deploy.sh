@@ -136,7 +136,10 @@ update_postgres_init() {
             --dry-run=client -o yaml | kubectl apply -f -
         log_ok "PostgreSQL init SQL loaded from docs/init.sql"
     else
-        log_warn "docs/init.sql not found — database will be empty"
+        # fail-closed：缺 docs/init.sql 时 postgres 挂载的 postgres-init ConfigMap 不存在，
+        # 且空库会被误当成部署成功（旧行为仅 warn 后继续）。
+        log_error "docs/init.sql not found at $INIT_SQL — refusing to deploy (database would be empty)"
+        exit 1
     fi
 }
 
