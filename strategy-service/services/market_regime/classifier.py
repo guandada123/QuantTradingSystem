@@ -1,182 +1,16 @@
-"""
-市场状态过滤器 — L1 架构（最高杠杆优化）
-
-核心功能：
-  根据价格趋势、趋势强度、动量确认，判定当前市场状态，
-  输出仓位系数供策略引擎进行动态仓位管理。
-
-判定流程（三级判定）：
-  1. 趋势方向：MA50 vs MA200 的相对位置 + 斜率
-  2. 趋势强度：ADX(14) 过滤弱趋势/震荡
-  3. 动量确认：短期 ROC + 成交量配合
-
-状态输出（三档）：
-  BULL (1.0):   MA50 > MA200 + 上升趋势 → 全仓开火
-  OSCILLATE (0.5): MA50 ≈ MA200 + 低ADX → 半仓谨慎
-  BEAR (0.25):  MA50 < MA200 + 下降趋势 → 25%或空仓
-
-用法示例：
-    >>> from services.market_regime import MarketRegimeFilter, Regime
-    >>> rf = MarketRegimeFilter()
-    >>> regime = rf.classify(closes, highs, lows, volumes)
-    >>> mult = rf.get_position_mult(regime)
-    >>> print(regime, mult)  # Regime.BULL, 1.0
-"""
+"""MarketRegimeFilter 判定 mixin：市场状态判定、仓位系数、斜率与状态报告。"""
 
 from __future__ import annotations
 
-import enum
 import math
 
-# ============================================================
-# 市场状态枚举
-# ============================================================
+from .contracts import _MarketRegimeFilterContract
+from .enums import Regime
+from .indicators import _calc_adx, _calc_roc, _calc_sma
 
 
-class Regime(enum.Enum):
-    """市场状态四档（v2.1 新增 TRANSITION 过渡态）"""
-
-    BULL = "bull"  # 牛市 — 全仓
-    OSCILLATE = "oscillate"  # 震荡 — 半仓
-    BEAR = "bear"  # 熊市 — 25%仓或空仓
-    TRANSITION = "transition"  # 过渡态 — 快/慢窗口分歧，半仓谨慎
-
-
-# ============================================================
-# 内部指标计算（轻量版，避免引入 indicators 模块的依赖）
-# ============================================================
-
-
-def _calc_sma(prices: list[float], period: int) -> list[float]:
-    """简单移动平均（前缀和 O(n)）"""
-    n = len(prices)
-    if n < period:
-        return [float("nan")] * n
-    result: list[float] = [float("nan")] * (period - 1)
-    prefix = [0.0]
-    for p in prices:
-        prefix.append(prefix[-1] + p)
-    for i in range(period - 1, n):
-        result.append((prefix[i + 1] - prefix[i + 1 - period]) / period)
-    return result
-
-
-def _calc_adx(
-    highs: list[float], lows: list[float], closes: list[float], period: int = 14
-) -> list[float]:
-    """计算 ADX（仅返回 ADX 值，用于趋势强度判定）"""
-    n = len(closes)
-    adx = [0.0] * n
-    if n < period * 2:
-        return adx
-
-    tr = [0.0] * n
-    plus_dm = [0.0] * n
-    minus_dm = [0.0] * n
-
-    for i in range(1, n):
-        hl = highs[i] - lows[i]
-        hc = abs(highs[i] - closes[i - 1])
-        lc = abs(lows[i] - closes[i - 1])
-        tr[i] = max(hl, hc, lc)
-
-        up_move = highs[i] - highs[i - 1]
-        down_move = lows[i - 1] - lows[i]
-        plus_dm[i] = up_move if up_move > down_move and up_move > 0 else 0
-        minus_dm[i] = down_move if down_move > up_move and down_move > 0 else 0
-
-    # Wilder 平滑
-    smooth_tr = [0.0] * n
-    smooth_plus = [0.0] * n
-    smooth_minus = [0.0] * n
-    dx = [0.0] * n
-
-    smooth_tr[period] = sum(tr[1 : period + 1]) / period
-    smooth_plus[period] = sum(plus_dm[1 : period + 1]) / period
-    smooth_minus[period] = sum(minus_dm[1 : period + 1]) / period
-
-    for i in range(period + 1, n):
-        smooth_tr[i] = smooth_tr[i - 1] - smooth_tr[i - 1] / period + tr[i]
-        smooth_plus[i] = smooth_plus[i - 1] - smooth_plus[i - 1] / period + plus_dm[i]
-        smooth_minus[i] = smooth_minus[i - 1] - smooth_minus[i - 1] / period + minus_dm[i]
-
-    for i in range(period, n):
-        if smooth_tr[i] > 0:
-            pdi = (smooth_plus[i] / smooth_tr[i]) * 100
-            mdi = (smooth_minus[i] / smooth_tr[i]) * 100
-            di_sum = pdi + mdi
-            if di_sum > 0:
-                dx[i] = abs(pdi - mdi) / di_sum * 100
-
-    # ADX = SMA of DX
-    for i in range(period * 2 - 1, n):
-        adx[i] = sum(dx[i - period + 1 : i + 1]) / period
-
-    return adx
-
-
-def _calc_roc(prices: list[float], period: int = 20) -> list[float]:
-    """计算 ROC（变动率）"""
-    n = len(prices)
-    result: list[float] = [0.0] * n
-    for i in range(period, n):
-        prev = prices[i - period]
-        result[i] = (prices[i] - prev) / prev if prev != 0 else 0.0
-    return result
-
-
-# ============================================================
-# 市场状态过滤器
-# ============================================================
-
-
-class MarketRegimeFilter:
-    """市场状态过滤器
-
-    对任意价格序列进行状态判定，输出 BULL / OSCILLATE / BEAR。
-
-    Parameters
-    ----------
-    ma_fast : int
-        快速均线周期（默认 50）
-    ma_slow : int
-        慢速均线周期（默认 200）
-    adx_period : int
-        ADX 计算周期（默认 14）
-    adx_threshold : float
-        强趋势 ADX 阈值（默认 22）
-    roc_period : int
-        ROC 计算周期（默认 20）
-    roc_bull_threshold : float
-        确认牛市的 ROC 下限（默认 0.02, 即 2%）
-    roc_bear_threshold : float
-        确认熊市的 ROC 上限（默认 -0.02）
-    """
-
-    def __init__(
-        self,
-        ma_fast: int = 50,
-        ma_slow: int = 200,
-        adx_period: int = 14,
-        adx_threshold: float = 22.0,
-        roc_period: int = 20,
-        roc_bull_threshold: float = 0.02,
-        roc_bear_threshold: float = -0.02,
-    ):
-        self.ma_fast = ma_fast
-        self.ma_slow = ma_slow
-        self.adx_period = adx_period
-        self.adx_threshold = adx_threshold
-        self.roc_period = roc_period
-        self.roc_bull_threshold = roc_bull_threshold
-        self.roc_bear_threshold = roc_bear_threshold
-
-        # 缓存上次分类结果
-        self._last_regime: Regime = Regime.OSCILLATE
-        self._last_position_mult: float = 0.5
-        self._last_ma_fast_val: float = float("nan")
-        self._last_ma_slow_val: float = float("nan")
-        self._last_adx_val: float = float("nan")
+class _ClassifierMixin(_MarketRegimeFilterContract):
+    """市场状态判定、仓位系数、斜率与状态报告"""
 
     # -----------------------------------------------------------
     # 核心判定
@@ -282,7 +116,7 @@ class MarketRegimeFilter:
 
         ema20_val = ema20[-1] if not math.isnan(ema20[-1]) else closes[-1]
         ema60_val = ema60[-1] if not math.isnan(ema60[-1]) else closes[-1]
-        ema20_slope = MarketRegimeFilter._calc_slope(ema20, 3)
+        ema20_slope = self._calc_slope(ema20, 3)
 
         # 快速牛：EMA20 > EMA60 + 短线上扬
         fast_bull = ema20_val > ema60_val and ema20_slope > 0
