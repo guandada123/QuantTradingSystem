@@ -162,3 +162,29 @@ async def test_main_with_pending_review_emits_r11(isolated, monkeypatch, capsys)
     monkeypatch.setattr(fdr, "_fetch_market_data", _fake_fetch)
     await fdr.main()
     assert "日报完成" in capsys.readouterr().out
+
+
+async def test_main_uses_bj_prefix_for_bse_holding(isolated, monkeypatch):
+    bj_doc = {
+        "summary": {"total_assets": 100000.0},
+        "holdings": [
+            {
+                "code": "920002",
+                "name": "万达轴承",
+                "shares": 100,
+                "avg_cost": 10.0,
+                "current_price": 10.0,
+            }
+        ],
+    }
+    live_path = _write(isolated / "live_bj.json", bj_doc)
+    monkeypatch.setattr(fdr, "LIVE_PORTFOLIO_CANDIDATES", [live_path])
+    seen: list[str] = []
+
+    async def _fake_fetch(symbol: str) -> dict:
+        seen.append(symbol)
+        return {"current_price": 10.0}
+
+    monkeypatch.setattr(fdr, "_fetch_market_data", _fake_fetch)
+    await fdr.main()
+    assert seen == ["bj920002"]

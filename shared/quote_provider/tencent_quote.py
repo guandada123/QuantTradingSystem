@@ -22,6 +22,8 @@ from typing import Any
 
 import requests
 
+from shared.stock_symbol import tencent_symbol
+
 logger = logging.getLogger(__name__)
 
 TENCENT_QUOTE_URL = "https://qt.gtimg.cn/q={symbol}"
@@ -32,14 +34,10 @@ IDX_TOTAL_MV = 45
 IDX_PB = 46
 YI_TO_WAN = 10000.0
 
-_MARKET_PREFIX = {"SH": "sh", "SZ": "sz", "BJ": "bj"}
-
 
 def to_tencent_symbol(ts_code: str) -> str:
-    """600519.SH → sh600519；000001.SZ → sz000001"""
-    code, _, market = (ts_code or "").partition(".")
-    prefix = _MARKET_PREFIX.get(market.upper(), "sh")
-    return f"{prefix}{code}"
+    """600519.SH → sh600519；000001.SZ → sz000001；兼容 6 位裸码与北交所"""
+    return tencent_symbol(ts_code)
 
 
 def _to_float(raw: str) -> float | None:

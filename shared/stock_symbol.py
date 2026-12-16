@@ -23,3 +23,35 @@ def normalize_ts_code(code: str, *, fallback_suffix: str | None = "SH") -> str:
     if value.startswith(("0", "2", "3")):
         return f"{value}.SZ"
     return f"{value}.{fallback_suffix}" if fallback_suffix else value
+
+
+def tencent_market_prefix(code: str) -> str:
+    """返回腾讯行情接口市场前缀（sh/sz/bj），接受 6 位码、ts_code 或 sh600519 形式。"""
+    value = str(code or "").strip().upper()
+    if value[:2] in ("SH", "SZ", "BJ"):
+        return value[:2].lower()
+    if "." in value:
+        base, suffix = value.split(".", 1)
+        if suffix in ("SH", "SZ", "BJ"):
+            return suffix.lower()
+        value = base
+    if value.startswith(("4", "8", "92")):
+        return "bj"
+    if value.startswith(("6", "9", "5")):
+        return "sh"
+    if value.startswith(("0", "2", "3")):
+        return "sz"
+    return "sz"
+
+
+def tencent_symbol(code: str) -> str:
+    """规范为腾讯行情符号（如 920002.BJ → bj920002、600519 → sh600519）。"""
+    value = str(code or "").strip()
+    if not value:
+        return ""
+    upper = value.upper()
+    if upper[:2] in ("SH", "SZ", "BJ") and len(upper) > 2:
+        base = value[2:].split(".", 1)[0]
+    else:
+        base = value.split(".", 1)[0]
+    return f"{tencent_market_prefix(value)}{base}"

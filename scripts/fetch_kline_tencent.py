@@ -11,9 +11,16 @@ import os
 import sys
 import time
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import requests
 from sqlalchemy import create_engine, text
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from shared.stock_symbol import tencent_symbol  # noqa: E402
 
 DB_URL = os.environ.get(
     "DATABASE_URL", "postgresql://quant_user:quant_pass@127.0.0.1:15432/quant_trading"
@@ -51,20 +58,8 @@ def fetch_kline_tencent(stock_code: str, days: int = 60) -> list[dict]:
     stock_code: e.g. "000001" or "sh600519" as used by the API
     Returns list of daily records.
     """
-    # Accept both "000001.SZ" and "SZ002463" formats
-    if "." in stock_code:
-        code = stock_code.split(".", maxsplit=1)[0]
-        market = stock_code.split(".")[1].lower()
-    else:
-        # Format: SZ002463 or SH600498
-        market = stock_code[:2].lower()
-        code = stock_code[2:]
-
-    # Tencent K-line API
-    if market == "sz":
-        qq_code = f"sz{code}"
-    else:
-        qq_code = f"sh{code}"
+    # Accept "000001.SZ", "SZ002463" / "sh600498" and 6-digit codes
+    qq_code = tencent_symbol(stock_code)
 
     url = f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={qq_code},day,,,{days},qfq"
     try:

@@ -178,3 +178,29 @@ async def test_run_warns_when_live_source_missing(isolated, monkeypatch, capsys)
     await monitor.run()
     out = capsys.readouterr().out
     assert "实盘持仓为空" in out
+
+
+async def test_run_uses_bj_prefix_for_bse_holding(isolated, monkeypatch):
+    bj_doc = {
+        "summary": {"total_assets": 100000.0},
+        "holdings": [
+            {
+                "code": "920002",
+                "name": "万达轴承",
+                "shares": 100,
+                "avg_cost": 10.0,
+                "current_price": 10.0,
+            }
+        ],
+    }
+    monitor, _ = isolated(bj_doc)
+    seen: list[str] = []
+
+    class _SpyMarketData:
+        async def fetch_market_data(self, symbol: str) -> dict:
+            seen.append(symbol)
+            return {"current_price": 10.0}
+
+    monkeypatch.setattr(drm, "MarketDataProvider", lambda *a, **k: _SpyMarketData())
+    await monitor.run()
+    assert seen == ["bj920002"]

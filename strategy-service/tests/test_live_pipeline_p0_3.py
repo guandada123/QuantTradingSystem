@@ -251,3 +251,26 @@ def test_build_stock_list_normalizes_bj_and_suffixed_codes():
     stocks = live.build_stock_list(snapshot)
     assert [s["ts_code"] for s in stocks] == ["830799.BJ", "600519.SH", "430047.BJ"]
     assert [s["source"] for s in stocks] == ["portfolio", "portfolio", "watchlist"]
+
+
+def test_fetch_realtime_quotes_uses_bj_prefix(monkeypatch):
+    captured: list[str] = []
+
+    class _EmptyResp:
+        def read(self):
+            return b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=15):
+        captured.append(req.full_url)
+        return _EmptyResp()
+
+    monkeypatch.setattr(live.urllib.request, "urlopen", fake_urlopen)
+    live.fetch_realtime_quotes([{"ts_code": "920002.BJ"}])
+    assert len(captured) == 1
+    assert "bj920002" in captured[0]
