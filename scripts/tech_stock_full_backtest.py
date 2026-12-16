@@ -3,18 +3,38 @@
 科技股全策略回测对比
 覆盖当前主流 A 股科技标的 × 全部 11 个策略
 生成矩阵报告和排名
+
+用法:
+  python3 scripts/tech_stock_full_backtest.py
+  python3 scripts/tech_stock_full_backtest.py --start 2025-01-01 --end 2026-12-16 --output-dir /tmp/quant_reports
+
+默认回测区间为「截止当日、向前 365 天」，输出目录默认 /tmp/quant_reports。
 """
 
+from __future__ import annotations
+
+import argparse
+import html
 import json
 import sys
 import time
-import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 API_BASE = "http://localhost:8000/api/v1/backtest"
 REPORTS_DIR = Path("/tmp") / "quant_reports"
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日、向前 365 天（YYYY-MM-DD）。"""
+    end = today or date.today()
+    start = end - timedelta(days=DEFAULT_LOOKBACK_DAYS)
+    return start.isoformat(), end.isoformat()
+
+
+START_DATE, END_DATE = default_date_range()
 
 # 科技股清单（覆盖主要细分赛道，排除 300/688以避免数据问题）
 TECH_STOCKS = [
@@ -60,20 +80,18 @@ ALL_STRATEGIES = [
     },
 ]
 
-START_DATE = "2025-01-01"
-END_DATE = "2026-06-18"
 INITIAL_CASH = 1000000.0
 
 
 def wait_for_service(url: str, max_retries: int = 15, interval: int = 2):
     """等待服务就绪"""
     print(f"⏳ 等待服务就绪: {url} ...")
-    for i in range(max_retries):
+    for _ in range(max_retries):
         try:
-            resp = urllib.request.urlopen(url, timeout=3)
-            if resp.status == 200:
-                print("✅ 服务就绪")
-                return True
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                if resp.getcode() == 200:
+                    print("✅ 服务就绪")
+                    return True
         except Exception:
             pass
         time.sleep(interval)
@@ -81,13 +99,19 @@ def wait_for_service(url: str, max_retries: int = 15, interval: int = 2):
     return False
 
 
-def run_stock_backtest(ts_code: str, strategies_list: list) -> dict | None:
-    """调用 API 对一只股票运行全策略回测"""
+def run_stock_backtest(
+    ts_code: str,
+    strategies_list: list,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    api_base: str | None = None,
+) -> dict | None:
+    """调用 API 对一只股票运行全策略回测（日期缺省用模块默认区间）"""
     payload = {
         "ts_code": ts_code,
         "strategies": [s["strategy"] for s in strategies_list],
-        "start_date": START_DATE,
-        "end_date": END_DATE,
+        "start_date": start_date or START_DATE,
+        "end_date": end_date or END_DATE,
         "initial_cash": INITIAL_CASH,
         "benchmark": BENCHMARK,
         # 每个策略的自定义参数通过各策略的 params 传入（API 会将 params 统一传给所有策略）
@@ -97,7 +121,7 @@ def run_stock_backtest(ts_code: str, strategies_list: list) -> dict | None:
     }
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        f"{API_BASE}/run",
+        f"{api_base or API_BASE}/run",
         data=data,
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -110,41 +134,33 @@ def run_stock_backtest(ts_code: str, strategies_list: list) -> dict | None:
         return None
 
 
-def extract_metrics(result: dict) -> dict:
-    """从 API 返回值提取关键指标"""
-    if not result or not result.get("success"):
-        return {"error": result.get("error", "无响应") if result else "无响应"}
-    data = result.get("data", {}) or {}
-    results_list = data.get("results", [])
-    if not results_list:
-        return {"error": "无回测结果"}
-    # 取第一个策略的结果
-    r = results_list[0]
-    metrics = r.get("metrics", {}) or r if r else {}
-    return {
-        "annual_return": metrics.get("annual_return", 0),
-        "sharpe_ratio": metrics.get("sharpe_ratio", 0),
-        "sortino_ratio": metrics.get("sortino_ratio", 0),
-        "max_drawdown": metrics.get("max_drawdown", 0),
-        "total_return": metrics.get("total_return", 0),
-        "volatility": metrics.get("volatility", 0),
-        "total_trades": metrics.get("total_trades", 0),
-        "win_rate": metrics.get("win_rate", 0),
-        "profit_factor": metrics.get("profit_factor", 0),
-        "calmar_ratio": metrics.get("calmar_ratio", 0),
-    }
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    default_start, default_end = default_date_range()
+    parser = argparse.ArgumentParser(description="A股科技股全策略回测对比")
+    parser.add_argument(
+        "--start", default=default_start, help=f"开始日期 YYYY-MM-DD（默认 {default_start}）"
+    )
+    parser.add_argument(
+        "--end", default=default_end, help=f"结束日期 YYYY-MM-DD（默认 {default_end}）"
+    )
+    parser.add_argument("--api-base", default=API_BASE, help="回测 API 基地址")
+    parser.add_argument("--output-dir", default=str(REPORTS_DIR), help="报告输出目录")
+    return parser.parse_args(argv)
 
 
-def main():
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    start_date, end_date = args.start, args.end
+    output_dir = Path(args.output_dir)
     print("=" * 75)
     print("📊 A股科技股全策略回测对比")
     print(f"   科技股数: {len(TECH_STOCKS)}  |  策略数: {len(ALL_STRATEGIES)}")
-    print(f"   期间: {START_DATE} ~ {END_DATE}")
+    print(f"   期间: {start_date} ~ {end_date}")
     print(f"   初始资金: {INITIAL_CASH:,.0f}")
     print("=" * 75)
 
-    if not wait_for_service(f"{API_BASE}/status"):
-        sys.exit(1)
+    if not wait_for_service(f"{args.api_base}/status"):
+        return 1
 
     # 矩阵存储: matrix[stock_code][strategy_name] = metrics
     matrix: dict[str, dict] = {}
@@ -154,7 +170,7 @@ def main():
         print(f"🚀 [{name}] {ts_code} ({sector}) — 运行 {len(ALL_STRATEGIES)} 个策略...")
         start_t = time.time()
 
-        result = run_stock_backtest(ts_code, ALL_STRATEGIES)
+        result = run_stock_backtest(ts_code, ALL_STRATEGIES, start_date, end_date, args.api_base)
         if not result or not result.get("success"):
             print(f"  ❌ [{name}] 回测失败: {result.get('error', '未知') if result else '无响应'}")
             matrix[ts_code] = {"_meta": {"name": name, "sector": sector, "error": True}}
@@ -318,7 +334,7 @@ def main():
         )
 
     # ─── 保存 JSON 报告 ───
-    report_path = REPORTS_DIR / "tech_stock_full_report.json"
+    report_path = output_dir / "tech_stock_full_report.json"
 
     # 构建序列化友好的报告
     serializable_matrix = {}
@@ -335,8 +351,8 @@ def main():
     report = {
         "generated_at": datetime.now().isoformat(),
         "config": {
-            "start_date": START_DATE,
-            "end_date": END_DATE,
+            "start_date": start_date,
+            "end_date": end_date,
             "initial_cash": INITIAL_CASH,
             "benchmark": BENCHMARK,
             "stocks": [{"ts_code": c, "name": n, "sector": s} for c, n, s in TECH_STOCKS],
@@ -358,6 +374,7 @@ def main():
         "matrix": serializable_matrix,
     }
 
+    output_dir.mkdir(parents=True, exist_ok=True)
     with open(report_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
     print(f"\n📄 完整报告已保存: {report_path}")
@@ -367,17 +384,18 @@ def main():
     _generate_html_report(report, html_path)
     print(f"🌐 HTML 报告: {html_path}")
     print("\n✅ 科技股全策略回测完成！")
+    return 0
 
 
 def _generate_html_report(report: dict, path: Path):
-    """生成 HTML 综合报告"""
+    """生成 HTML 综合报告（所有动态文本经 html.escape 转义后再嵌入模板）"""
     config = report["config"]
     stocks = config["stocks"]
     strategy_names = config["strategies"]
+    esc = html.escape
 
     # 构建矩阵表
     matrix = report.get("matrix", {})
-    stock_names = {s["ts_code"]: s["name"] for s in stocks}
 
     # 策略跨股票排名表
     rank_rows = ""
@@ -385,40 +403,47 @@ def _generate_html_report(report: dict, path: Path):
         rank_rows += f"""
         <tr>
             <td class="rank">{r["rank"]}</td>
-            <td><strong>{r["strategy"]}</strong></td>
+            <td><strong>{esc(str(r["strategy"]))}</strong></td>
             <td class="num">{r["avg_sharpe"]:.2f}</td>
             <td class="num {"pos" if r["avg_annual_return"] >= 0 else "neg"}">{r["avg_annual_return"] * 100:+.2f}%</td>
             <td class="num neg">{r["avg_max_drawdown"] * 100:.2f}%</td>
             <td class="num">{r["avg_win_rate"] * 100:.1f}%</td>
             <td class="num">{r["avg_profit_factor"]:.2f}</td>
-            <td class="num">{r["coverage"]}</td>
+            <td class="num">{esc(str(r["coverage"]))}</td>
         </tr>"""
 
-    # 每个股票一个卡片
+    # 每个股票一个卡片（config["stocks"] 是 dict 列表，不是元组）
     stock_cards = ""
-    for ts_code, name, sector in stocks:
+    for stock in stocks:
+        ts_code = stock["ts_code"]
+        name = esc(str(stock["name"]))
+        sector = esc(str(stock["sector"]))
+        safe_code = esc(str(ts_code))
         sd = matrix.get(ts_code, {})
         if sd.get("_meta", {}).get("error"):
             stock_cards += f"""
             <div class="stock-card">
-                <h3>❌ {name} <span class="sector">{sector}</span></h3>
+                <h3>❌ {name} <span class="sector">{sector}</span> <span class="code">{safe_code}</span></h3>
                 <p class="error">回测失败</p>
             </div>"""
             continue
 
         rows = ""
         for sn in strategy_names:
+            safe_sn = esc(str(sn))
             m = sd.get(sn, {})
             if "error" in m:
-                rows += f"<tr><td>{sn}</td><td class='error' colspan='6'>❌ {m['error']}</td></tr>"
+                rows += f"<tr><td>{safe_sn}</td><td class='error' colspan='6'>❌ {esc(str(m['error']))}</td></tr>"
                 continue
             if not m.get("total_trades"):
-                rows += f"<tr><td>{sn}</td><td class='no-data' colspan='6'>— 无交易 —</td></tr>"
+                rows += (
+                    f"<tr><td>{safe_sn}</td><td class='no-data' colspan='6'>— 无交易 —</td></tr>"
+                )
                 continue
             ar_class = "pos" if m.get("annual_return", 0) >= 0 else "neg"
             rows += f"""
             <tr>
-                <td>{sn}</td>
+                <td>{safe_sn}</td>
                 <td class="num {ar_class}">{m.get("annual_return", 0) * 100:+.2f}%</td>
                 <td class="num">{m.get("sharpe_ratio", 0):.2f}</td>
                 <td class="num neg">{m.get("max_drawdown", 0) * 100:.2f}%</td>
@@ -429,7 +454,7 @@ def _generate_html_report(report: dict, path: Path):
 
         stock_cards += f"""
         <div class="stock-card">
-            <h3>{name} <span class="sector">{sector}</span> <span class="code">{ts_code}</span></h3>
+            <h3>{name} <span class="sector">{sector}</span> <span class="code">{safe_code}</span></h3>
             <table>
                 <thead><tr>
                     <th>策略</th><th>年化收益</th><th>夏普</th><th>最大回撤</th><th>交易</th><th>胜率</th><th>盈亏比</th>
@@ -438,7 +463,7 @@ def _generate_html_report(report: dict, path: Path):
             </table>
         </div>"""
 
-    html = f"""<!DOCTYPE html>
+    html_doc = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -475,8 +500,8 @@ td:first-child {{ text-align: left; }}
 <body>
 <h1>📊 A股科技股全策略回测对比报告</h1>
 <div class="summary">
-    <span>📅 期间: <strong>{config["start_date"]} ~ {config["end_date"]}</strong></span>
-    <span>📈 基准: <strong>{config["benchmark"]}</strong></span>
+    <span>📅 期间: <strong>{esc(str(config["start_date"]))} ~ {esc(str(config["end_date"]))}</strong></span>
+    <span>📈 基准: <strong>{esc(str(config["benchmark"]))}</strong></span>
     <span>💰 资金: <strong>{config["initial_cash"]:,.0f}</strong></span>
     <span>🏢 科技股: <strong>{len(stocks)}</strong></span>
     <span>🎯 策略: <strong>{len(strategy_names)}</strong></span>
@@ -494,14 +519,14 @@ td:first-child {{ text-align: left; }}
 {stock_cards}
 
 <div class="footer">
-    生成时间: {report["generated_at"]} | QuantTradingSystem Backtest Engine v2
+    生成时间: {esc(str(report["generated_at"]))} | QuantTradingSystem Backtest Engine v2
 </div>
 </body>
 </html>"""
 
     with open(path, "w", encoding="utf-8") as f:
-        f.write(html)
+        f.write(html_doc)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
