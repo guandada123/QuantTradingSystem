@@ -33,6 +33,7 @@ from services.advanced_risk_rules import (
 )
 from services.market_data_provider import MarketDataProvider
 
+from shared.feishu_webhook import verify_feishu_webhook_response
 from shared.risk_config import RiskConfig
 from shared.stock_symbol import tencent_symbol
 
@@ -211,14 +212,15 @@ class DailyRiskMonitor:
 
         # 推送飞书
         if FEISHU_WEBHOOK_URL:
-            await self._send_feishu_card(card)
+            if not await self._send_feishu_card(card):
+                raise RuntimeError("飞书风控卡片推送失败")
         else:
             print(f"\n[飞书卡片预览]:\n{json.dumps(card, ensure_ascii=False, indent=2)}")
 
         print(f"[{datetime.now()}] 每日高级风控检查完成，共触发 {len(all_results)} 条告警")
 
-    async def _send_feishu_card(self, card: dict):
-        """发送飞书交互式卡片"""
+    async def _send_feishu_card(self, card: dict) -> bool:
+        """发送飞书交互式卡片；HTTP 200 但业务 code≠0 也视为失败（fail-closed）。"""
         import httpx
 
         try:
@@ -227,12 +229,15 @@ class DailyRiskMonitor:
                     FEISHU_WEBHOOK_URL,
                     json={"msg_type": "interactive", "card": card},
                 )
-                if resp.status_code == 200:
-                    print("  飞书卡片推送成功")
-                else:
-                    print(f"  飞书推送失败: {resp.status_code} {resp.text}")
+            ok, detail = verify_feishu_webhook_response(resp)
+            if ok:
+                print("  飞书卡片推送成功")
+                return True
+            print(f"  [ERROR] 飞书卡片推送失败: {detail}")
+            return False
         except Exception as e:
-            print(f"  飞书推送异常: {e}")
+            print(f"  [ERROR] 飞书卡片推送异常: {e}")
+            return False
 
     async def _get_market_data(self, symbol: str) -> dict:
         """从行情源获取 ATR、行业指数、涨跌停统计等"""

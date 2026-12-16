@@ -32,6 +32,7 @@ from services.advanced_risk_rules import (
     extract_total_asset,
 )
 
+from shared.feishu_webhook import verify_feishu_webhook_response
 from shared.risk_config import RiskConfig
 from shared.stock_symbol import tencent_symbol
 
@@ -307,10 +308,10 @@ class FeishuDailyReport:
         }
         return card
 
-    async def send(self, card: dict):
+    async def send(self, card: dict) -> bool:
         if not FEISHU_WEBHOOK:
             print("[SKIP] Feishu webhook not configured")
-            return
+            return False
         import httpx
 
         try:
@@ -319,9 +320,15 @@ class FeishuDailyReport:
                     FEISHU_WEBHOOK,
                     json={"msg_type": "interactive", "card": card},
                 )
-                print(f"  Feishu: {resp.status_code}")
+            ok, detail = verify_feishu_webhook_response(resp)
+            if ok:
+                print("  Feishu: 发送成功")
+                return True
+            print(f"  [ERROR] Feishu 推送失败: {detail}")
+            return False
         except Exception as e:
-            print(f"  Feishu error: {e}")
+            print(f"  [ERROR] Feishu 发送异常: {e}")
+            return False
 
 
 # ─── 主流程 ───
@@ -449,7 +456,8 @@ async def main():
     card = report.build_card(all_results)
 
     if FEISHU_WEBHOOK:
-        await report.send(card)
+        if not await report.send(card):
+            raise RuntimeError("飞书日报推送失败")
     else:
         print(f"\n[飞书卡片预览] {json.dumps(card, ensure_ascii=False)[:500]}...")
 

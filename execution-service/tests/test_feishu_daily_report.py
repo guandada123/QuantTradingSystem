@@ -188,3 +188,47 @@ async def test_main_uses_bj_prefix_for_bse_holding(isolated, monkeypatch):
     monkeypatch.setattr(fdr, "_fetch_market_data", _fake_fetch)
     await fdr.main()
     assert seen == ["bj920002"]
+
+
+async def test_send_returns_false_on_feishu_business_error(monkeypatch, capsys):
+    import types
+
+    class _Resp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"code": 19024, "msg": "Key Words Not Found"}
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return _Resp()
+
+    monkeypatch.setitem(sys.modules, "httpx", types.SimpleNamespace(AsyncClient=_Client))
+    monkeypatch.setattr(fdr, "FEISHU_WEBHOOK", "https://mock.example/hook")
+    report = fdr.FeishuDailyReport(None, None)
+    assert await report.send({"elements": []}) is False
+    assert "19024" in capsys.readouterr().out
+
+
+async def test_main_raises_when_webhook_rejects(isolated, monkeypatch):
+    async def _fake_fetch(symbol: str) -> dict:
+        return {"current_price": 60.0}
+
+    async def _fail_send(self, card: dict) -> bool:
+        return False
+
+    monkeypatch.setattr(fdr, "_fetch_market_data", _fake_fetch)
+    monkeypatch.setattr(fdr, "FEISHU_WEBHOOK", "https://mock.example/hook")
+    monkeypatch.setattr(fdr.FeishuDailyReport, "send", _fail_send)
+    with pytest.raises(RuntimeError, match="飞书日报推送失败"):
+        await fdr.main()

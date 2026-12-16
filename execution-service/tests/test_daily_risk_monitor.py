@@ -204,3 +204,46 @@ async def test_run_uses_bj_prefix_for_bse_holding(isolated, monkeypatch):
     monkeypatch.setattr(drm, "MarketDataProvider", lambda *a, **k: _SpyMarketData())
     await monitor.run()
     assert seen == ["bj920002"]
+
+
+async def test_send_card_rejects_feishu_business_error(monkeypatch, capsys):
+    import types
+
+    class _Resp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"code": 19024, "msg": "Key Words Not Found"}
+
+    class _Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return _Resp()
+
+    monkeypatch.setitem(sys.modules, "httpx", types.SimpleNamespace(AsyncClient=_Client))
+    monkeypatch.setattr(drm, "FEISHU_WEBHOOK_URL", "https://mock.example/hook")
+    monitor = drm.DailyRiskMonitor.__new__(drm.DailyRiskMonitor)
+    assert await monitor._send_feishu_card({"elements": []}) is False
+    assert "19024" in capsys.readouterr().out
+
+
+async def test_run_raises_when_feishu_rejects(isolated, monkeypatch):
+    monitor, _ = isolated(LIVE_DOC)
+
+    async def _fail_send(self, card: dict) -> bool:
+        return False
+
+    monkeypatch.setattr(drm, "MarketDataProvider", lambda *a, **k: _FakeMarketData({}))
+    monkeypatch.setattr(drm, "FEISHU_WEBHOOK_URL", "https://mock.example/hook")
+    monkeypatch.setattr(drm.DailyRiskMonitor, "_send_feishu_card", _fail_send)
+    with pytest.raises(RuntimeError, match="飞书风控卡片推送失败"):
+        await monitor.run()
