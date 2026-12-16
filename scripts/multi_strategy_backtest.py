@@ -55,10 +55,10 @@ def wait_for_service(url: str, max_retries: int = 30, interval: int = 2):
     print(f"⏳ 等待服务就绪: {url} ...")
     for i in range(max_retries):
         try:
-            resp = urllib.request.urlopen(url, timeout=3)
-            if resp.status == 200:
-                print(f"✅ 服务就绪 (尝试 {i + 1}/{max_retries})")
-                return True
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                if resp.getcode() == 200:
+                    print(f"✅ 服务就绪 (尝试 {i + 1}/{max_retries})")
+                    return True
         except (urllib.error.URLError, ConnectionError, TimeoutError):
             pass
         if i < max_retries - 1:
@@ -216,7 +216,12 @@ def main():
     _generate_html_report(report, html_path)
     print(f"🌐 HTML 报告: {html_path}")
 
+    failed_count = len([r for r in report["results"] if "error" in r])
+    if failed_count:
+        print(f"\n❌ 多策略回测对比未完成：{failed_count}/{len(results)} 个策略失败")
+        return 1
     print("\n✅ 多策略回测对比完成！")
+    return 0
 
 
 def _generate_html_report(report: dict, path: Path):
@@ -303,4 +308,4 @@ td:first-child {{ text-align: left; font-weight: 500; }}
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

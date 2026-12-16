@@ -33,8 +33,11 @@ async def _job_daily_report():
                 else None
             )
             if alert:
-                await alert.send_backtest_report(report, "daily")
-                logger.info("[ReportScheduler] 日报已推送飞书")
+                pushed = await alert.send_backtest_report(report, "daily")
+                if pushed:
+                    logger.info("[ReportScheduler] 日报已推送飞书")
+                else:
+                    logger.warning("[ReportScheduler] 日报飞书推送未成功")
         except Exception as push_e:
             logger.warning(f"[ReportScheduler] 飞书推送失败(非致命): {push_e}")
 
@@ -68,8 +71,11 @@ async def _job_weekly_report():
                 else None
             )
             if alert:
-                await alert.send_backtest_report(report, "weekly")
-                logger.info("[ReportScheduler] 周报已推送飞书")
+                pushed = await alert.send_backtest_report(report, "weekly")
+                if pushed:
+                    logger.info("[ReportScheduler] 周报已推送飞书")
+                else:
+                    logger.warning("[ReportScheduler] 周报飞书推送未成功")
         except Exception as push_e:
             logger.warning(f"[ReportScheduler] 飞书推送失败(非致命): {push_e}")
 
@@ -102,8 +108,11 @@ async def _job_monthly_report():
                 else None
             )
             if alert:
-                await alert.send_backtest_report(report, "monthly")
-                logger.info("[ReportScheduler] 月报已推送飞书")
+                pushed = await alert.send_backtest_report(report, "monthly")
+                if pushed:
+                    logger.info("[ReportScheduler] 月报已推送飞书")
+                else:
+                    logger.warning("[ReportScheduler] 月报飞书推送未成功")
         except Exception as push_e:
             logger.warning(f"[ReportScheduler] 飞书推送失败(非致命): {push_e}")
 

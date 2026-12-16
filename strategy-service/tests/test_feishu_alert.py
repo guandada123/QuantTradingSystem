@@ -606,3 +606,87 @@ class TestGetAlertService:
         import services.feishu_alert as fa
 
         assert fa.alert_service is None
+
+
+# =========================================================================
+# 2026-12-16 审计修复：_send_card / send_backtest_report 业务层结果校验
+# =========================================================================
+
+
+class TestSendCardBusinessResult:
+    """_send_card 与 send_backtest_report 必须返回真实送达结果，不得假成功"""
+
+    @pytest.mark.asyncio
+    async def test_http_200_business_error_returns_false(self, mock_httpx):
+        mock_httpx.post.return_value.status_code = 200
+        mock_httpx.post.return_value.json.return_value = {
+            "code": 19024,
+            "msg": "Key Words Not Found",
+        }
+        service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
+        ok = await service._send_card(
+            {
+                "card": {
+                    "header": {"title": {"tag": "plain_text", "content": "x"}},
+                    "elements": [],
+                },
+            }
+        )
+        assert ok is False
+
+    @pytest.mark.asyncio
+    async def test_legacy_status_code_zero_returns_true(self, mock_httpx):
+        mock_httpx.post.return_value.status_code = 200
+        mock_httpx.post.return_value.json.return_value = {
+            "StatusCode": 0,
+            "StatusMessage": "success",
+        }
+        service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
+        ok = await service._send_card(
+            {
+                "card": {
+                    "header": {"title": {"tag": "plain_text", "content": "x"}},
+                    "elements": [],
+                },
+            }
+        )
+        assert ok is True
+
+    @pytest.mark.asyncio
+    async def test_http_error_returns_false(self, mock_httpx):
+        mock_httpx.post.return_value.status_code = 500
+        mock_httpx.post.return_value.text = "internal error"
+        service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
+        ok = await service._send_card(
+            {
+                "card": {
+                    "header": {"title": {"tag": "plain_text", "content": "x"}},
+                    "elements": [],
+                },
+            }
+        )
+        assert ok is False
+
+    @pytest.mark.asyncio
+    async def test_send_backtest_report_propagates_failure(self):
+        service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
+        report = {
+            "feishu_card": {
+                "card": {
+                    "header": {"title": {"tag": "plain_text", "content": "x"}},
+                    "elements": [],
+                },
+            },
+            "report_date": "2026-12-16",
+        }
+        with patch.object(service, "_send_card", return_value=False):
+            assert await service.send_backtest_report(report, "daily") is False
+        with patch.object(service, "_send_card", return_value=True):
+            assert await service.send_backtest_report(report, "daily") is True
+
+    @pytest.mark.asyncio
+    async def test_send_backtest_report_no_card_returns_false(self):
+        service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
+        with patch.object(service, "_send_card") as mock_send:
+            assert await service.send_backtest_report({"report_date": "2026-12-16"}) is False
+            mock_send.assert_not_called()
