@@ -443,15 +443,22 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
         snapshot = read_claw_snapshot()
     buy_signals = []
     sell_signals = []
+    valid_count = 0
     total_cash = snapshot["portfolio"].get("cash", 0)
+
+    def _valid_signal(ts_code: str) -> dict | None:
+        """仅「无 error 且带 combo 段」的信号视为有效；无历史/数据不足计入 no_data。"""
+        sig_data = signals.get(ts_code)
+        if not isinstance(sig_data, dict) or "error" in sig_data or "combo" not in sig_data:
+            return None
+        return sig_data
 
     for s in stocks:
         ts = s["ts_code"]
-        if ts not in signals or "error" in signals.get(ts, {}):
+        sig_data = _valid_signal(ts)
+        if sig_data is None:
             continue
-        sig_data = signals[ts]
-        if isinstance(sig_data, dict) and "error" in sig_data:
-            continue
+        valid_count += 1
 
         combo = sig_data.get("combo", {})
         action = signal_to_action(combo.get("signal", 0))
@@ -479,9 +486,11 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
         "market_status": "open" if 9 <= datetime.now().hour < 15 else "closed",
         "summary": {
             "total_stocks": len(stocks),
+            "valid_signals": valid_count,
+            "no_data_signals": len(stocks) - valid_count,
             "buy_signals": len(buy_signals),
             "sell_signals": len(sell_signals),
-            "hold_signals": len(stocks) - len(buy_signals) - len(sell_signals),
+            "hold_signals": valid_count - len(buy_signals) - len(sell_signals),
             "portfolio_value": total_cash,
         },
         "buy": buy_signals,
@@ -495,7 +504,7 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
                 ),
             }
             for s in stocks
-            if s["ts_code"] in signals and "error" not in signals.get(s["ts_code"], {})
+            if _valid_signal(s["ts_code"]) is not None
         ],
         "watchlist_only": [
             {
@@ -506,7 +515,7 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
                 ),
             }
             for s in stocks
-            if s["source"] == "watchlist" and s["ts_code"] in signals
+            if s["source"] == "watchlist" and _valid_signal(s["ts_code"]) is not None
         ],
     }
     return report
@@ -517,10 +526,13 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
 # ============================================================
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="实盘数据管线 — 策略信号生成")
     parser.add_argument(
-        "--output", "-o", default="/app/output/live_signals.json", help="输出 JSON 路径"
+        "--output",
+        "-o",
+        default=str(_SCRIPT_SERVICE_DIR / "output" / "live_signals.json"),
+        help="输出 JSON 路径",
     )
     parser.add_argument(
         "--stocks", "-s", default="", help="指定股票代码（逗号分隔），为空则自动从 Claw 读取"
@@ -560,6 +572,12 @@ def main():
                         added += 1
         logger.info("自动获取 %d 只股票（持仓+观察+已优化池）", len(stocks))
 
+    if not stocks:
+        # 空股票列表必是上游数据不可用（Claw 快照读不到且优化池为空）；
+        # 不能安静产出 0 只报告并退出 0（P0-3 同类：Claw 侧会当成正常轮次）。
+        logger.error("股票列表为空（Claw 数据不可用且优化池无可用标的），不生成信号，退出码 1")
+        return 1
+
     logger.info("股票列表: %s", [s["ts_code"] for s in stocks])
 
     # 2. 获取实时行情
@@ -587,6 +605,23 @@ def main():
 
     # 4. 生成报告
     report = generate_report(stocks, signals, snapshot)
+    summary = report["summary"]
+
+    if summary["valid_signals"] == 0:
+        # 全部标的无有效信号 = 行情/历史数据链路故障，不是「全市场 HOLD」；
+        # 写文件/同步共享卷都会把空报告当正常结论，故直接失败退出（Claw 侧据此回退并告警）。
+        logger.error(
+            "全部 %d 只股票无有效信号（无历史数据/数据不足），不输出不发布，退出码 2",
+            summary["total_stocks"],
+        )
+        return 2
+
+    if summary["no_data_signals"]:
+        logger.warning(
+            "部分股票无有效信号: %d/%d 只（见 summary.no_data_signals）",
+            summary["no_data_signals"],
+            summary["total_stocks"],
+        )
 
     # 5. 输出
     output_path = Path(args.output)
@@ -594,10 +629,13 @@ def main():
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2))
     logger.info("信号输出: %s", output_path)
     logger.info(
-        "摘要: %d BUY / %d SELL / %d HOLD",
-        report["summary"]["buy_signals"],
-        report["summary"]["sell_signals"],
-        report["summary"]["hold_signals"],
+        "摘要: %d BUY / %d SELL / %d HOLD（有效 %d / 无数据 %d / 共 %d）",
+        summary["buy_signals"],
+        summary["sell_signals"],
+        summary["hold_signals"],
+        summary["valid_signals"],
+        summary["no_data_signals"],
+        summary["total_stocks"],
     )
 
     # 打印 BUY 信号
@@ -619,8 +657,8 @@ def main():
         )
         logger.info("同步到: %s/live_signals.json", shared_dir)
 
-    return report
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
