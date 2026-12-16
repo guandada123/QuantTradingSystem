@@ -294,7 +294,7 @@ class TestProviderProxies:
         ds = make_ds()
         ds._factory = factory
 
-        with patch("services.data_service.fetch_fundamental") as tencent:
+        with patch("services.data_service.quotes.fetch_fundamental") as tencent:
             result = ds.get_stock_fundamental("000001.SZ")
 
         assert result["pe_ttm"] == 8.5
@@ -721,7 +721,7 @@ class TestFallbackCore:
         注意: data_service.py 使用 from services.data_models import FALLBACK_SOURCES
         """
         return patch(
-            "services.data_service.FALLBACK_SOURCES",
+            "services.data_service.quotes.FALLBACK_SOURCES",
             ["first", "second"],
         )
 
@@ -1127,7 +1127,7 @@ class TestFundamentalFailure:
         """provider 抛异常且腾讯兜底也失败 → 返回空字典"""
         with (
             patch("shared.quote_provider.QuoteProviderFactory") as mock_factory_cls,
-            patch("services.data_service.fetch_fundamental", return_value={}),
+            patch("services.data_service.quotes.fetch_fundamental", return_value={}),
         ):
             factory = MagicMock()
             mock_factory_cls.return_value = factory
@@ -1147,7 +1147,7 @@ class TestFundamentalFailure:
         """provider 返回空字典且兜底失败 → 透传空字典"""
         with (
             patch("shared.quote_provider.QuoteProviderFactory") as mock_factory_cls,
-            patch("services.data_service.fetch_fundamental", return_value={}),
+            patch("services.data_service.quotes.fetch_fundamental", return_value={}),
         ):
             factory = MagicMock()
             mock_factory_cls.return_value = factory
@@ -1168,7 +1168,7 @@ class TestFundamentalFailure:
         with (
             patch("shared.quote_provider.QuoteProviderFactory") as mock_factory_cls,
             patch(
-                "services.data_service.fetch_fundamental",
+                "services.data_service.quotes.fetch_fundamental",
                 return_value={"ts_code": "000001.SZ", "pe_ttm": 5.05, "pb": 0.47},
             ) as tencent,
         ):
