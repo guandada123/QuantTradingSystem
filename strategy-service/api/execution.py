@@ -7,6 +7,7 @@ import logging
 
 from core.config import settings
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 from models.database import get_db_session
 from models.enums import StrategyName
 from pydantic import BaseModel
@@ -29,6 +30,28 @@ class AutoTradeConfig(BaseModel):
     enabled: bool
     max_order_amount: float = 50000
     allowed_strategies: list[StrategyName] = []
+
+
+class CompatOrderSubmitRequest(BaseModel):
+    """orders.html 兼容下单请求（转发 execution-service /api/v1/orders/submit）。"""
+
+    account_id: str = "REAL_001"
+    ts_code: str
+    direction: str  # BUY / SELL
+    order_type: str = "LIMIT"
+    price: float | None = None
+    quantity: int = 100
+    trigger_price: float | None = None
+    strategy_name: str | None = None
+
+
+class CompatClosePositionRequest(BaseModel):
+    """orders.html 兼容平仓请求（转发 execution-service /api/v1/positions/close）。"""
+
+    account_id: str = "REAL_001"
+    ts_code: str
+    quantity: int
+    price: float
 
 
 @router.post("/signal-execute")
@@ -137,18 +160,21 @@ async def get_execution_positions_v1(account_id: str = "REAL_001"):
 
 @router.get("/v1/positions/summary")
 async def get_execution_positions_summary_v1(account_id: str = "REAL_001"):
-    """Positions summary for orders.html (v1 compat)"""
-    positions_resp = await execution_client.get_positions(account_id)
-    data = positions_resp.get("data", []) if isinstance(positions_resp, dict) else []
-    total_value = sum((p.get("market_value", 0) or 0) for p in data)
-    day_pnl = sum((p.get("profit_loss", 0) or 0) for p in data)
+    """账户资金/持仓摘要（兼容 orders.html）：真实读取 accounts 表，不再伪造 10 万现金。"""
+    from repositories import account_repo
+
+    with get_db_session() as db:
+        data = account_repo.get_account_summary(db, account_id)
+    if not data:
+        return {"code": -1, "message": f"账户 {account_id} 不存在", "data": None}
     return {
         "code": 0,
         "data": {
-            "total_assets": total_value + 100000,
-            "available_cash": 100000,
-            "market_value": total_value,
-            "day_pnl": day_pnl,
+            "total_assets": data["total_assets"],
+            "available_cash": data["available_cash"],
+            "market_value": data["market_value"],
+            # orders.html 的「今日盈亏」字段沿用账户累计盈亏口径（accounts.total_profit_loss）
+            "day_pnl": data["total_profit_loss"],
         },
     }
 
@@ -185,28 +211,63 @@ async def get_execution_orders_v1(account_id: str = "REAL_001", limit: int = 50,
 
 
 @router.post("/v1/orders/submit")
-async def post_execution_order_submit_v1():
-    """提交订单兼容端点（开发环境桩）"""
-    from datetime import datetime
+async def post_execution_order_submit_v1(req: CompatOrderSubmitRequest):
+    """提交订单兼容端点：转发 execution-service 真实下单（原为返回 MOCK 的假成功桩）。"""
+    result = await execution_client.submit_order(
+        account_id=req.account_id,
+        ts_code=req.ts_code,
+        direction=req.direction,
+        order_type=req.order_type,
+        price=req.price,
+        quantity=req.quantity,
+        strategy_name=req.strategy_name,
+        source="MANUAL",
+        trigger_price=req.trigger_price,
+    )
+    if not isinstance(result, dict):
+        return {"code": -1, "message": "execution-service 返回结构异常", "data": None}
+    if result.get("success") is False:
+        return {"code": -1, "message": str(result.get("error") or "下单失败"), "data": None}
+    return result
 
-    return {
-        "code": 0,
-        "data": {
-            "order_id": f"MOCK_{datetime.now().strftime('%Y%m%d%H%M%S')}",
-            "status": "PENDING",
-        },
-    }
+
+@router.post("/v1/orders/{order_id}/cancel")
+async def cancel_execution_order_v1(order_id: str):
+    """撤单兼容端点：转发 execution-service POST /api/v1/orders/{order_id}/cancel。"""
+    return await execution_client.cancel_order(order_id)
+
+
+@router.post("/v1/positions/close")
+async def close_execution_position_v1(req: CompatClosePositionRequest):
+    """平仓兼容端点：转发 execution-service POST /api/v1/positions/close。"""
+    return await execution_client.close_position(
+        ts_code=req.ts_code,
+        quantity=req.quantity,
+        price=req.price,
+        account_id=req.account_id,
+    )
 
 
 @router.get("/health")
 async def execution_health():
-    """执行服务健康检查（供 HealthMonitor 及前端告警页轮询）"""
+    """执行服务健康检查：真实探测 execution-service /health；不可达或非 healthy 返回 503。"""
     try:
-        status = (
-            await execution_client.check_health()
-            if hasattr(execution_client, "check_health")
-            else {"status": "ok"}
+        status = await execution_client.check_health()
+    except Exception as e:
+        logger.warning(f"execution-service 健康探测失败: {e}")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "degraded",
+                "execution_service": "unreachable",
+                "error": str(e)[:200],
+            },
         )
-        return {"status": "healthy", "execution_service": status}
-    except Exception:
-        return {"status": "degraded", "execution_service": "unreachable"}
+    healthy = isinstance(status, dict) and status.get("status") == "healthy"
+    return JSONResponse(
+        status_code=200 if healthy else 503,
+        content={
+            "status": "healthy" if healthy else "degraded",
+            "execution_service": status,
+        },
+    )

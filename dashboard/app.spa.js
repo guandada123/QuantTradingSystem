@@ -1667,14 +1667,14 @@ const PageAlerts = {
     const alertHistory = ref([]);
     let healthTimer = null;
 
-    const AI_SCHEDULER_BASE = (window.APP_CONFIG?APP_CONFIG.apiBase:'')+'/api/v1/scheduler';
+    const HEALTH_MONITOR_BASE = (window.APP_CONFIG?APP_CONFIG.apiBase:'')+'/api/v1/health-monitor';
 
     function loadConfig() { try { var saved=localStorage.getItem('quant_alert_config'); if(saved) Object.assign(alertConfig,JSON.parse(saved)); } catch(e) {} }
     function saveConfig() { localStorage.setItem('quant_alert_config',JSON.stringify(toRaw(alertConfig))); Toast.success('配置已保存'); }
 
     async function fetchHealth() {
       try {
-        var resp = await fetch(AI_SCHEDULER_BASE+'/health-monitor/status');
+        var resp = await fetch(HEALTH_MONITOR_BASE+'/status');
         if(!resp.ok) throw Error('API error');
         var data = await resp.json();
         var now = new Date().toLocaleTimeString('zh-CN');
@@ -1711,7 +1711,7 @@ const PageAlerts = {
 
     async function sendTestAlert() {
       testingSending.value = true;
-      try { var resp = await fetch(AI_SCHEDULER_BASE+'/health-monitor/test-alert',{method:'POST'}); Toast.success('测试告警已发送到飞书群'); } catch(e) { Toast.error('测试告警发送失败：告警服务未连接'); }
+      try { var resp = await fetch(HEALTH_MONITOR_BASE+'/test-alert',{method:'POST'}); if(resp.ok) { Toast.success('测试告警已发送到飞书群'); } else { Toast.error('测试告警发送失败：服务返回 HTTP '+resp.status); } } catch(e) { Toast.error('测试告警发送失败：告警服务未连接'); }
       finally { testingSending.value = false; }
     }
 

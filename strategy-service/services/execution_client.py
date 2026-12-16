@@ -37,13 +37,14 @@ class ExecutionClient:
         ts_code: str,
         direction: str,
         order_type: str,
-        price: float,
+        price: float | None,
         quantity: int,
         strategy_name: str | None = None,
         source: str = "AUTO",
+        trigger_price: float | None = None,
     ) -> dict[str, Any]:
         """Submit order to execution service"""
-        payload = {
+        payload: dict[str, Any] = {
             "account_id": account_id,
             "ts_code": ts_code,
             "direction": direction,
@@ -53,6 +54,8 @@ class ExecutionClient:
             "strategy_name": strategy_name,
             "source": source,
         }
+        if trigger_price is not None:
+            payload["trigger_price"] = trigger_price
         try:
             async with httpx.AsyncClient(
                 timeout=self.timeout, headers=self._build_headers()
@@ -80,6 +83,69 @@ class ExecutionClient:
         except Exception as e:
             logger.error(f"Failed to get positions: {e}")
             return {"success": False, "error": str(e)}
+
+    async def get_positions_summary(self, account_id: str) -> dict[str, Any]:
+        """Get positions summary from execution service"""
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout, headers=self._build_headers()
+            ) as client:
+                resp = await client.get(
+                    f"{self.base_url}/api/v1/positions/summary",
+                    params={"account_id": account_id},
+                )
+                resp.raise_for_status()
+                data: dict[str, Any] = resp.json()
+                return data
+        except Exception as e:
+            logger.error(f"Failed to get positions summary: {e}")
+            return {"success": False, "error": str(e)}
+
+    async def cancel_order(self, order_id: str) -> dict[str, Any]:
+        """Cancel an order in execution service"""
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout, headers=self._build_headers()
+            ) as client:
+                resp = await client.post(f"{self.base_url}/api/v1/orders/{order_id}/cancel")
+                resp.raise_for_status()
+                data: dict[str, Any] = resp.json()
+                return data
+        except Exception as e:
+            logger.error(f"Failed to cancel order {order_id}: {e}")
+            return {"code": -1, "message": f"撤单失败: {e}", "data": None}
+
+    async def close_position(
+        self, ts_code: str, quantity: int, price: float, account_id: str = "REAL_001"
+    ) -> dict[str, Any]:
+        """Close a position in execution service"""
+        payload = {
+            "account_id": account_id,
+            "ts_code": ts_code,
+            "quantity": quantity,
+            "price": price,
+        }
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout, headers=self._build_headers()
+            ) as client:
+                resp = await client.post(f"{self.base_url}/api/v1/positions/close", json=payload)
+                resp.raise_for_status()
+                data: dict[str, Any] = resp.json()
+                return data
+        except Exception as e:
+            logger.error(f"Failed to close position {ts_code}: {e}")
+            return {"code": -1, "message": f"平仓失败: {e}", "data": None}
+
+    async def check_health(self) -> dict[str, Any]:
+        """Probe execution-service /health (timeout 3s)"""
+        async with httpx.AsyncClient(timeout=3.0) as client:
+            resp = await client.get(f"{self.base_url}/health")
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, dict):
+                raise TypeError("execution-service health 响应不是 dict")
+            return data
 
     async def check_risk(self, ts_code: str) -> dict[str, Any]:
         """Pre-trade risk check"""

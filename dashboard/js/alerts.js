@@ -1,6 +1,6 @@
 const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
 
-const AI_SCHEDULER_BASE = APP_CONFIG.apiBase + '/api/v1/scheduler';
+const HEALTH_MONITOR_BASE = APP_CONFIG.apiBase + '/api/v1/health-monitor';
 
 createApp({
   setup() {
@@ -47,7 +47,7 @@ createApp({
 
     async function fetchHealth() {
       try {
-        const resp = await fetch(`${AI_SCHEDULER_BASE}/health-monitor/status`);
+        const resp = await fetch(`${HEALTH_MONITOR_BASE}/status`);
         if (!resp.ok) throw new Error('API error');
         const data = await resp.json();
         const now = new Date().toLocaleTimeString('zh-CN');
@@ -119,7 +119,7 @@ createApp({
     async function sendTestAlert() {
       testingSending.value = true;
       try {
-        const resp = await fetch(`${AI_SCHEDULER_BASE}/health-monitor/test-alert`, { method: 'POST' });
+        const resp = await fetch(`${HEALTH_MONITOR_BASE}/test-alert`, { method: 'POST' });
         if (resp.ok) {
           Toast.success('测试告警已发送到飞书群');
         } else {
