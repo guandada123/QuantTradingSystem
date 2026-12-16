@@ -1,0 +1,293 @@
+"""回测引擎 Walk-Forward 前进分析 mixin：滚动窗口、网格搜索与单股入口。"""
+
+from __future__ import annotations
+
+import time
+from itertools import product
+
+from shared.structured_log import get_logger
+
+from ..param_grids import get_default_param_grid
+from .contracts import _BacktestEngineContract
+from .models import BacktestConfig, BacktestResult
+
+logger = get_logger("services.backtest_engine_v2")
+
+
+class _WalkForwardMixin(_BacktestEngineContract):
+    """Walk-Forward 验证与网格搜索"""
+
+    def walk_forward(
+        self,
+        ts_code: str,
+        strategy: str,
+        train_days: int = 252,
+        test_days: int = 63,
+        step_days: int = 63,
+        param_grid: dict[str, list] | None = None,
+    ) -> dict:
+        """滚动窗口前进分析（Walk-Forward Analysis）
+
+        1. 训练期：用网格搜索找最优参数
+        2. 测试期：用训练期最优参数回测
+        3. 滑动 step_days 天重复
+        用于检测策略过拟合。
+
+        Args:
+            ts_code: 股票代码
+            strategy: 策略名称
+            train_days: 训练期天数（默认252个交易日≈1年）
+            test_days: 测试期天数（默认63个交易日≈1季度）
+            step_days: 滑动步长（默认63天）
+            param_grid: 参数搜索空间，如 {'ma_fast': [5,10,15], 'ma_slow': [20,30,60]}
+
+        Returns:
+            dict 包含：
+            - windows: 每个窗口的训练/测试绩效
+            - overall_test_return: 所有测试期拼接的总收益
+            - overfit_ratio: 过拟合比率（测试期夏普/训练期夏普的均值）
+        """
+        t0 = time.monotonic()
+        # 获取数据
+        data = self.fetch_market_data(ts_code, self.config.start_date, self.config.end_date)
+        if not data:
+            logger.warning(
+                "BacktestEngine: Walk-Forward 无数据",
+                ts_code=ts_code,
+                strategy=strategy,
+            )
+            return {"error": "无数据", "windows": []}
+
+        if param_grid is None:
+            param_grid = self._default_param_grid(strategy)
+
+        total_len = len(data)
+        windows = []
+        offset = 0
+
+        max_windows = (total_len - train_days) // step_days
+        logger.info(
+            "BacktestEngine: Walk-Forward 开始",
+            ts_code=ts_code,
+            strategy=strategy,
+            total_days=total_len,
+            train_days=train_days,
+            test_days=test_days,
+            step_days=step_days,
+            estimated_windows=max(0, max_windows),
+        )
+
+        while offset + train_days + test_days <= total_len:
+            train_data = data[offset : offset + train_days]
+            test_data = data[offset + train_days : offset + train_days + test_days]
+
+            # 训练期：网格搜索
+            best_params, best_train_sharpe = self._grid_search(
+                ts_code, strategy, train_data, param_grid
+            )
+
+            # 测试期：用最优参数回测
+            test_result = self._run_single(ts_code, strategy, test_data, best_params)
+
+            windows.append(
+                {
+                    "train_start": train_data[0]["trade_date"],
+                    "train_end": train_data[-1]["trade_date"],
+                    "test_start": test_data[0]["trade_date"],
+                    "test_end": test_data[-1]["trade_date"],
+                    "best_params": best_params,
+                    "train_sharpe": best_train_sharpe,
+                    "test_sharpe": test_result.sharpe_ratio,
+                    "test_return": test_result.total_return,
+                    "test_max_dd": test_result.max_drawdown,
+                }
+            )
+
+            logger.debug(
+                "BacktestEngine: Walk-Forward 窗口完成",
+                window_idx=len(windows),
+                best_params=str(best_params),
+                train_sharpe=round(best_train_sharpe, 4),
+                test_sharpe=round(test_result.sharpe_ratio, 4),
+                test_return=round(test_result.total_return, 4),
+            )
+
+            offset += step_days
+
+        # 汇总
+        if windows:
+            overall_test_return = 1.0
+            for w in windows:
+                overall_test_return *= 1 + w["test_return"]
+            overall_test_return -= 1.0
+
+            # 过拟合比率
+            ratios = []
+            for w in windows:
+                if w["train_sharpe"] != 0:
+                    ratios.append(w["test_sharpe"] / w["train_sharpe"])
+            overfit_ratio = sum(ratios) / len(ratios) if ratios else 0.0
+        else:
+            overall_test_return = 0.0
+            overfit_ratio = 0.0
+
+        duration_ms = (time.monotonic() - t0) * 1000
+        logger.info(
+            "BacktestEngine: Walk-Forward 完成",
+            ts_code=ts_code,
+            strategy=strategy,
+            windows=len(windows),
+            overall_test_return=round(overall_test_return, 4),
+            overfit_ratio=round(overfit_ratio, 4),
+            duration_ms=round(duration_ms, 1),
+        )
+
+        return {
+            "windows": windows,
+            "overall_test_return": overall_test_return,
+            "overfit_ratio": overfit_ratio,
+            "num_windows": len(windows),
+        }
+
+    def _default_param_grid(self, strategy: str) -> dict[str, list]:
+        """获取策略的默认参数搜索空间（委托至 param_grids 模块）
+
+        Args:
+            strategy: 策略名称
+
+        Returns:
+            参数网格字典
+        """
+        return get_default_param_grid(strategy)
+
+    def _grid_search(
+        self, ts_code: str, strategy: str, data: list[dict], param_grid: dict[str, list]
+    ) -> tuple[dict, float]:
+        """网格搜索最优参数
+
+        Args:
+            ts_code: 股票代码
+            strategy: 策略名称
+            data: 训练数据
+            param_grid: 参数搜索空间
+
+        Returns:
+            (最优参数字典, 最优夏普比率)
+        """
+        if not param_grid:
+            return {}, 0.0
+
+        keys = list(param_grid.keys())
+        values = list(param_grid.values())
+
+        # 计算总组合数
+        total_combos = 1
+        for v in values:
+            total_combos *= len(v)
+
+        logger.debug(
+            "BacktestEngine: 网格搜索开始",
+            ts_code=ts_code,
+            strategy=strategy,
+            train_days=len(data),
+            param_keys=",".join(keys),
+            param_combos=total_combos,
+        )
+
+        best_sharpe = -float("inf")
+        best_params = {}
+
+        for combo in product(*values):
+            params = dict(zip(keys, combo))
+            # 过滤无效参数组合（如 ma_fast >= ma_slow）
+            if strategy == "ma-cross" and params.get("ma_fast", 0) >= params.get("ma_slow", 1):
+                continue
+
+            result = self._run_single(ts_code, strategy, data, params)
+            if result.sharpe_ratio > best_sharpe:
+                best_sharpe = result.sharpe_ratio
+                best_params = params
+
+        logger.info(
+            "BacktestEngine: 网格搜索完成",
+            ts_code=ts_code,
+            strategy=strategy,
+            param_combos=total_combos,
+            best_sharpe=round(best_sharpe, 4),
+            best_params=str(best_params),
+        )
+
+        return best_params, best_sharpe
+
+    def _run_single(
+        self, ts_code: str, strategy: str, data: list[dict], params: dict
+    ) -> BacktestResult:
+        """对单只股票单策略运行简单回测（用于网格搜索）
+
+        Args:
+            ts_code: 股票代码
+            strategy: 策略名称
+            data: 行情数据
+            params: 策略参数（None 或空字典时自动查找个股最优参数）
+
+        Returns:
+            BacktestResult
+        """
+        # 自动解析个股最优参数
+        if not params:
+            from ..param_grids import get_stock_params
+
+            params = get_stock_params(ts_code, strategy) or {}
+
+        # 创建临时引擎实例避免污染主引擎状态
+        temp_config = BacktestConfig(
+            ts_codes=[ts_code],
+            strategies=[strategy],
+            start_date=data[0]["trade_date"] if data else "",
+            end_date=data[-1]["trade_date"] if data else "",
+            initial_cash=self.config.initial_cash,
+            slippage=self.config.slippage,
+            commission_rate=self.config.commission_rate,
+            stamp_tax=self.config.stamp_tax,
+            enable_t1=self.config.enable_t1,
+            enable_limit=self.config.enable_limit,
+            benchmark=self.config.benchmark,
+            position_size=1.0,  # 单只股票回测不限仓位
+            max_positions=1,
+        )
+        from . import EnhancedBacktestEngine
+
+        temp_engine = EnhancedBacktestEngine(temp_config)
+        return temp_engine.run(
+            data={ts_code: data}, benchmark_data=[], strategy_params={strategy: params}
+        )
+
+    def run_single_stock(
+        self,
+        ts_code: str,
+        strategy: str,
+        data: list[dict] | None = None,
+        params: dict | None = None,
+    ) -> BacktestResult:
+        """单只股票单策略回测的便捷入口
+
+        Args:
+            ts_code: 股票代码
+            strategy: 策略名称
+            data: 行情数据列表，为 None 时自动获取
+            params: 策略参数
+
+        Returns:
+            BacktestResult
+        """
+        self.config.ts_codes = [ts_code]
+        self.config.strategies = [strategy]
+        self.config.position_size = 1.0
+        self.config.max_positions = 1
+
+        data_dict = None
+        if data is not None:
+            data_dict = {ts_code: data}
+
+        strategy_params = {strategy: params} if params else None
+        return self.run(data=data_dict, strategy_params=strategy_params)

@@ -1,0 +1,205 @@
+"""回测引擎模拟 mixin：逐日交易模拟、买卖执行、清仓与净值曲线补充。"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from .contracts import _BacktestEngineContract
+from .models import TradeRecord
+
+
+class _SimulationMixin(_BacktestEngineContract):
+    """逐日模拟与交易执行"""
+
+    def _run_bt_simulation(
+        self,
+        data: dict[str, list[dict]],
+        common_dates: list[str],
+        date_index: dict[str, dict[str, dict]],
+        signal_index: dict[str, dict[str, int]],
+        regime_index: dict[str, dict[str, float]] | None = None,
+    ):
+        """逐日模拟交易"""
+        prev_closes: dict[str, float] = {}
+        for date in common_dates:
+            day_data = date_index.get(date, {})
+
+            for ts_code in data:
+                if ts_code not in day_data:
+                    continue
+
+                row = day_data[ts_code]
+                close = float(row["close"])
+                prev_close = prev_closes.get(ts_code, float(row.get("pre_close", close)))
+
+                can_buy, can_sell = self.check_limit(close, prev_close)
+                # 停牌/无成交日：即便价格满足信号也不得成交（disc-20261013-02）。
+                # 只更新 prev_closes 后 continue —— 当日"有价无量"，不能算作可交易。
+                if self._executor.check_suspended(float(row.get("vol", 0) or 0)):
+                    prev_closes[ts_code] = close
+                    continue
+                sig = signal_index.get(ts_code, {}).get(date, 0)
+
+                if sig == 1 and can_buy:
+                    # L1 市场状态仓位乘数
+                    regime_mult = 1.0
+                    if self.config.regime_filter and regime_index:
+                        regime_mult = regime_index.get(ts_code, {}).get(date, 1.0)
+                    self._execute_buy(ts_code, close, date, regime_mult)
+                elif sig == -1 and can_sell:
+                    self._execute_sell(ts_code, close, date)
+
+                prev_closes[ts_code] = close
+
+            # 记录当日组合净值
+            portfolio_value = self.cash
+            for ts_code, pos in self.positions.items():
+                if ts_code in day_data:
+                    portfolio_value += pos["qty"] * float(day_data[ts_code]["close"])
+                else:
+                    portfolio_value += pos["qty"] * pos["cost_price"]
+
+            self.daily_values.append(
+                {
+                    "date": date,
+                    "nav": portfolio_value / self.config.initial_cash,
+                    "value": portfolio_value,
+                }
+            )
+
+    def _finalize_bt_positions(
+        self,
+        date_index: dict[str, dict[str, dict]],
+        common_dates: list[str],
+        benchmark_data: list[dict],
+    ):
+        """清仓所有持仓"""
+        for ts_code in list(self.positions.keys()):
+            if not common_dates:
+                continue
+            last_date = common_dates[-1]
+            last_data = date_index.get(last_date, {})
+            if ts_code in last_data:
+                last_price = float(last_data[ts_code]["close"])
+                self._execute_sell(ts_code, last_price, last_date, force=True)
+
+    def _enrich_equity_curve(self, bench_nav: list[float]):
+        """补充净值曲线中的回撤和基准净值字段"""
+        peak = 0.0
+        for i, dv in enumerate(self.daily_values):
+            nav = dv["nav"]
+            peak = max(peak, nav)
+            dv["drawdown"] = (peak - nav) / peak if peak > 0 else 0.0
+            dv["benchmark_nav"] = bench_nav[i] if i < len(bench_nav) else 1.0
+
+    def _execute_buy(self, ts_code: str, price: float, date: str, regime_mult: float = 1.0):
+        """执行买入操作
+
+        Args:
+            ts_code: 股票代码
+            price: 当前价格
+            date: 交易日期
+            regime_mult: 市场状态仓位乘数（L1 过滤，默认 1.0=全仓）
+        """
+        # 检查持仓数量限制
+        if len(self.positions) >= self.config.max_positions and ts_code not in self.positions:
+            return
+
+        # 计算可用资金（按最大仓位比例 * 市场状态乘数）
+        max_amount = self.config.initial_cash * self.config.position_size * regime_mult
+        # 已有持仓则跳过
+        if ts_code in self.positions:
+            return
+
+        exec_price = self.apply_slippage(price, "BUY")
+        buy_qty = int(min(self.cash * 0.95, max_amount) / exec_price / 100) * 100
+
+        if buy_qty <= 0:
+            return
+
+        amount = buy_qty * exec_price
+        commission = self.calc_commission(amount)
+        total_cost = amount + commission
+
+        if total_cost > self.cash:
+            return
+
+        self.cash -= total_cost
+        self.positions[ts_code] = {"qty": buy_qty, "cost_price": exec_price, "buy_date": date}
+        self.buy_date_map[ts_code] = date
+        self.total_trade_amount += amount
+
+        slippage_cost = abs(exec_price - price) * buy_qty
+        self.trades.append(
+            TradeRecord(
+                date=date,
+                ts_code=ts_code,
+                direction="BUY",
+                price=exec_price,
+                quantity=buy_qty,
+                amount=amount,
+                slippage_cost=slippage_cost,
+                commission=commission,
+                tax=0.0,
+            )
+        )
+
+    def _execute_sell(self, ts_code: str, price: float, date: str, force: bool = False):
+        """执行卖出操作
+
+        Args:
+            ts_code: 股票代码
+            price: 当前价格
+            date: 交易日期
+            force: 是否强制卖出（清仓时忽略T+1）
+        """
+        if ts_code not in self.positions:
+            return
+
+        # T+1 检查
+        if not force and not self.check_t1(ts_code, date):
+            return
+
+        pos = self.positions[ts_code]
+        exec_price = self.apply_slippage(price, "SELL")
+        sell_qty = pos["qty"]
+        amount = sell_qty * exec_price
+        commission = self.calc_commission(amount)
+        tax = self.calc_tax(amount, "SELL")
+
+        net_revenue = amount - commission - tax
+        self.cash += net_revenue
+        self.total_trade_amount += amount
+
+        # 计算盈亏
+        cost_basis = pos["cost_price"] * sell_qty
+        pnl = net_revenue - cost_basis
+
+        # 持仓天数
+        try:
+            buy_dt = datetime.strptime(pos["buy_date"], "%Y%m%d")
+            sell_dt = datetime.strptime(date, "%Y%m%d")
+            hold_days = (sell_dt - buy_dt).days
+        except (ValueError, TypeError):
+            hold_days = 0
+
+        slippage_cost = abs(price - exec_price) * sell_qty
+        self.trades.append(
+            TradeRecord(
+                date=date,
+                ts_code=ts_code,
+                direction="SELL",
+                price=exec_price,
+                quantity=sell_qty,
+                amount=amount,
+                slippage_cost=slippage_cost,
+                commission=commission,
+                tax=tax,
+                pnl=pnl,
+                hold_days=hold_days,
+            )
+        )
+
+        del self.positions[ts_code]
+        if ts_code in self.buy_date_map:
+            del self.buy_date_map[ts_code]
