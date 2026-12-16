@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 _NAME_CACHE: dict[str, str] = {}
 _LOADED = False
+_LOAD_LOCK = threading.Lock()
 
 # 2026-09-03 加入：快照过期告警阈值（天）
 # 背景：该文件自 2026-07-17 生成后无任何刷新机制，7 周后已失真 ——
@@ -48,32 +50,42 @@ def _warn_if_stale(path: Path) -> None:
 
 
 def _load():
-    """懒加载名称映射（线程安全仅调用一次）"""
+    """懒加载名称映射（线程安全仅调用一次）。
+
+    先加锁并在本地字典构建完成后一次性写入 _NAME_CACHE，最后才置 _LOADED=True；
+    避免旧实现先置 _LOADED=True、另一线程在加载中途查到空名称（或失败后永不重试）。
+    """
     global _LOADED
     if _LOADED:
         return
-    _LOADED = True
+    with _LOAD_LOCK:
+        if _LOADED:
+            return
 
-    # 优先读 shared 目录（多服务共用），回退到 data 目录
-    for candidate in [
-        Path(__file__).resolve().parent / "astock_code_name.json",
-        Path(__file__).resolve().parent.parent / "data" / "astock_code_name.json",
-    ]:
-        if candidate.exists():
-            try:
-                raw = json.loads(candidate.read_text(encoding="utf-8"))
-                for code_key, name_val in raw.items():
-                    _NAME_CACHE[code_key] = name_val
-                    # 兼容 ts_code 后缀格式（统一走共享规范化，覆盖 920xxx 北交所等）
-                    if "." not in code_key:
-                        _NAME_CACHE[normalize_ts_code(code_key)] = name_val
-                logger.info(f"[stock_name] 加载 {len(raw)} 条股票名称映射")
-                _warn_if_stale(candidate)
-                return
-            except Exception as e:
-                logger.warning(f"[stock_name] 加载失败: {e}")
+        # 优先读 shared 目录（多服务共用），回退到 data 目录
+        for candidate in [
+            Path(__file__).resolve().parent / "astock_code_name.json",
+            Path(__file__).resolve().parent.parent / "data" / "astock_code_name.json",
+        ]:
+            if candidate.exists():
+                try:
+                    raw = json.loads(candidate.read_text(encoding="utf-8"))
+                    loaded: dict[str, str] = {}
+                    for code_key, name_val in raw.items():
+                        loaded[code_key] = name_val
+                        # 兼容 ts_code 后缀格式（统一走共享规范化，覆盖 920xxx 北交所等）
+                        if "." not in code_key:
+                            loaded[normalize_ts_code(code_key)] = name_val
+                    _NAME_CACHE.update(loaded)
+                    _LOADED = True
+                    logger.info(f"[stock_name] 加载 {len(raw)} 条股票名称映射")
+                    _warn_if_stale(candidate)
+                    return
+                except Exception as e:
+                    logger.warning(f"[stock_name] 加载失败: {e}")
 
-    logger.warning("[stock_name] 未找到 astock_code_name.json，名称功能不可用")
+        logger.warning("[stock_name] 未找到 astock_code_name.json，名称功能不可用")
+        _LOADED = True
 
 
 def resolve_name(ts_code: str) -> str:
