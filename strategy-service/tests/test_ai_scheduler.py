@@ -130,7 +130,7 @@ class TestAIModelScheduler:
     def test_init_redis_failure(self):
         """Redis 连接失败走 except 分支 — line 142-143"""
         with patch(
-            "services.ai_scheduler.get_redis_client", side_effect=ConnectionError("拒绝连接")
+            "services.ai_scheduler.select.get_redis_client", side_effect=ConnectionError("拒绝连接")
         ):
             s = AIModelScheduler(total_budget=100.0, redis_url="redis://invalid:6379")
             assert s.redis_client is None
