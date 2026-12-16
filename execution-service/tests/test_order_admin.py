@@ -789,3 +789,25 @@ class TestOrderAdmin:
             await admin.send_daily_summary()
             mock_get.assert_called_once()
             mock_alert.send_daily_summary.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_send_daily_summary_push_not_confirmed_logs_warning(self):
+        """推送返回 False（业务错误/限流/未配置）不得记「已发送」成功日志"""
+        account = {
+            "available_cash": 1000000.0,
+            "total_assets": 1200000.0,
+            "market_value": 200000.0,
+            "day_profit_loss": 5000.0,
+        }
+        db = _make_mock_db(account=account)
+        admin = OrderAdmin(db=db)
+        with (
+            patch("services.feishu_alert.get_alert_service") as mock_get,
+            patch("services.order_admin.logger") as mock_logger,
+        ):
+            mock_alert = AsyncMock()
+            mock_alert.send_daily_summary = AsyncMock(return_value=False)
+            mock_get.return_value = mock_alert
+            await admin.send_daily_summary()
+        assert any("未成功" in str(c) for c in mock_logger.warning.call_args_list)
+        assert all("已发送" not in str(c) for c in mock_logger.info.call_args_list)

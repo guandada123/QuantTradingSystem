@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 
+from shared.feishu_webhook import verify_feishu_webhook_response
 from shared.middleware import trace_id_var
 from shared.stock_name import fmt_stock
 
@@ -94,15 +95,12 @@ class FeishuAlertService:
             assert self.webhook_url is not None  # noqa: S101
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(self.webhook_url, json=card)
-                if resp.status_code == 200:
-                    result = resp.json()
-                    if result.get("code", 0) == 0:
-                        logger.info(f"飞书告警发送成功: {alert_key}")
-                        return True
-                    logger.warning(f"飞书告警返回异常: {result}")
-                    return False
-                logger.warning(f"飞书告警HTTP失败: {resp.status_code}")
-                return False
+            ok, detail = verify_feishu_webhook_response(resp)
+            if ok:
+                logger.info(f"飞书告警发送成功: {alert_key}")
+                return True
+            logger.warning(f"飞书告警发送失败: {detail}")
+            return False
         except Exception as e:
             logger.error(f"飞书告警发送异常: {e}")
             return False

@@ -197,7 +197,9 @@ class OrderAdmin:
             from services.feishu_alert import get_alert_service
 
             alert_svc = get_alert_service()
-            await alert_svc.send_daily_summary(summary)
-            logger.info("每日摘要已发送到飞书")
+            if await alert_svc.send_daily_summary(summary):
+                logger.info("每日摘要已发送到飞书")
+            else:
+                logger.warning("每日摘要飞书推送未成功（未配置/限流/发送失败）")
         except Exception as e:
             logger.error(f"每日摘要发送失败: {e}")
