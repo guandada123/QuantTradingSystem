@@ -224,6 +224,7 @@ class TestTdxQuoteProvider:
         assert tdx_provider._normalize_code("300001") == "300001.SZ"
         assert tdx_provider._normalize_code("000001.SZ") == "000001.SZ"
         assert tdx_provider._normalize_code("899050") == "899050.BJ"
+        assert tdx_provider._normalize_code("920002") == "920002.BJ"
 
     @patch("shared.quote_provider.TdxQuoteProvider._call_mcp")
     def test_get_realtime_quote(self, mock_call, tdx_provider):

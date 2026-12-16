@@ -92,12 +92,12 @@ def load_json(path: str) -> dict:
 
 
 def ts_code(code: str) -> str:
-    """6 位代码 → ts_code 后缀（6/5→SH，0/3→SZ，4/8→BJ）。"""
+    """6 位代码 → ts_code 后缀（6/5→SH，0/3→SZ，4/8/92→BJ）。"""
     if code.startswith(("6", "5")):
         return f"{code}.SH"
     if code.startswith(("0", "3")):
         return f"{code}.SZ"
-    if code.startswith(("4", "8")):
+    if code.startswith(("4", "8", "92")):
         return f"{code}.BJ"
     raise ValueError(f"无法识别交易所后缀: {code}")
 

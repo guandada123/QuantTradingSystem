@@ -821,3 +821,46 @@ class TestRunAiScan:
         assert result[0]["score"] == 0
         assert result[0]["best_strategy"] == "ma-cross"
         assert result[0]["signal"] == "HOLD"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("920002", "920002.BJ"),
+        ("830799", "830799.BJ"),
+        ("600519", "600519.SH"),
+        ("000001", "000001.SZ"),
+        ("600519.SH", "600519.SH"),
+    ],
+)
+def test_backtest_strategy_normalizes_ts_code(raw, expected):
+    """回测入口应把普通代码规范为标准 ts_code（含北交所 920/830 与已有后缀）。"""
+    s = Strategy(name="测试", id="builtin-ma-cross", type="builtin")
+    mock_repo = MagicMock()
+    mock_repo.get_by_id.return_value = s
+
+    mock_result = MagicMock()
+    mock_result.sharpe_ratio = 1.0
+    mock_result.total_return = 0.1
+    mock_result.max_drawdown = -0.05
+    mock_result.win_rate = 0.5
+    mock_result.total_trades = 4
+    mock_result.equity_curve = [100000, 101000]
+    mock_engine = MagicMock()
+    mock_engine.run.return_value = mock_result
+    mock_config = MagicMock()
+
+    with (
+        patch("services.strategy_market.strategy_repo", mock_repo),
+        patch(
+            "services.backtest_engine_v2.EnhancedBacktestEngine",
+            return_value=mock_engine,
+        ),
+        patch("services.backtest_engine_v2.BacktestConfig", mock_config),
+    ):
+        from services.strategy_market import StrategyMarketService
+
+        svc = StrategyMarketService()
+        svc.backtest_strategy("builtin-ma-cross", raw)
+
+    assert mock_config.call_args.kwargs["ts_codes"] == [expected]

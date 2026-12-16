@@ -233,6 +233,7 @@ def test_normalize_ts_code_supports_bj_and_existing_suffix():
     assert live.normalize_ts_code("600519") == "600519.SH"
     assert live.normalize_ts_code("830799") == "830799.BJ"
     assert live.normalize_ts_code("430047") == "430047.BJ"
+    assert live.normalize_ts_code("920002") == "920002.BJ"
     assert live.normalize_ts_code("600519.SH") == "600519.SH"
     assert live.normalize_ts_code(" 000001 ") == "000001.SZ"
 

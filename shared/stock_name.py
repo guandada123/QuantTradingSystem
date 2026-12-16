@@ -16,6 +16,8 @@ import logging
 import time
 from pathlib import Path
 
+from shared.stock_symbol import normalize_ts_code
+
 logger = logging.getLogger(__name__)
 
 _NAME_CACHE: dict[str, str] = {}
@@ -62,10 +64,9 @@ def _load():
                 raw = json.loads(candidate.read_text(encoding="utf-8"))
                 for code_key, name_val in raw.items():
                     _NAME_CACHE[code_key] = name_val
-                    # 兼容 ts_code 后缀格式
+                    # 兼容 ts_code 后缀格式（统一走共享规范化，覆盖 920xxx 北交所等）
                     if "." not in code_key:
-                        suffix = ".SH" if code_key.startswith(("6", "9")) else ".SZ"
-                        _NAME_CACHE[f"{code_key}{suffix}"] = name_val
+                        _NAME_CACHE[normalize_ts_code(code_key)] = name_val
                 logger.info(f"[stock_name] 加载 {len(raw)} 条股票名称映射")
                 _warn_if_stale(candidate)
                 return
