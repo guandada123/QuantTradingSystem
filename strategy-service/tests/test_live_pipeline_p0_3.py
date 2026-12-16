@@ -225,3 +225,28 @@ def test_stale_primary_keeps_healthy_status_but_flags_freshness(tmp_path):
     status = snapshot["sources"]["portfolio"]
     assert status["status"] == "healthy"
     assert status["freshness"] == "stale"
+
+
+def test_normalize_ts_code_supports_bj_and_existing_suffix():
+    assert live.normalize_ts_code("000001") == "000001.SZ"
+    assert live.normalize_ts_code("300750") == "300750.SZ"
+    assert live.normalize_ts_code("600519") == "600519.SH"
+    assert live.normalize_ts_code("830799") == "830799.BJ"
+    assert live.normalize_ts_code("430047") == "430047.BJ"
+    assert live.normalize_ts_code("600519.SH") == "600519.SH"
+    assert live.normalize_ts_code(" 000001 ") == "000001.SZ"
+
+
+def test_build_stock_list_normalizes_bj_and_suffixed_codes():
+    snapshot = {
+        "portfolio": {
+            "positions": {
+                "830799": {"name": "北交A"},
+                "600519.SH": {"name": "茅台"},
+            }
+        },
+        "watchlist": [{"code": "430047", "name": "北交B"}],
+    }
+    stocks = live.build_stock_list(snapshot)
+    assert [s["ts_code"] for s in stocks] == ["830799.BJ", "600519.SH", "430047.BJ"]
+    assert [s["source"] for s in stocks] == ["portfolio", "portfolio", "watchlist"]
