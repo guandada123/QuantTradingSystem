@@ -350,7 +350,10 @@ class TestOrderAdmin:
                 def discard(coro):
                     coro.close()
 
-                with patch.object(mgr, "_execute_buy"), patch.object(om, "fire_alert", discard):
+                with (
+                    patch.object(mgr, "_execute_buy"),
+                    patch("services.order_manager.execution.fire_alert", discard),
+                ):
                     assert mgr.execute_order("own")["success"] is True
                 assert db.execute(text("SELECT account_id, order_id FROM trades")).all() == [
                     ("sim", "own")
