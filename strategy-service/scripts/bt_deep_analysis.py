@@ -5,16 +5,72 @@
 
 Usage:
   docker exec quant-strategy python /app/scripts/bt_deep_analysis.py
+  python3 scripts/bt_deep_analysis.py --start 20250601 --end 20261216 --output-dir output
+
+默认回测区间为「截止当日、向前 365 天」，不再写死过期日期；
+输出目录默认 <strategy-service>/output（容器内即 /app/output），可用 --output-dir 或
+环境变量 BT_OUTPUT_DIR 覆盖。
 """
 
+from __future__ import annotations
+
+import argparse
 import json
 import os
 import sys
-
-sys.path.insert(0, "/app")
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
+_SCRIPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
+_REPO_DIR = _SCRIPT_SERVICE_DIR.parent
+sys.path.insert(0, str(_SCRIPT_SERVICE_DIR))
+sys.path.insert(0, str(_REPO_DIR))
+
 from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日、向前 365 天（YYYYMMDD）。"""
+    end = today or date.today()
+    start = end - timedelta(days=DEFAULT_LOOKBACK_DAYS)
+    return start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
+
+
+def normalize_date(value: str) -> str:
+    """接受 YYYYMMDD 或 YYYY-MM-DD，返回 YYYYMMDD；非法日期抛 ValueError。"""
+    stripped = value.replace("-", "")
+    if len(stripped) != 8:
+        raise ValueError(f"日期格式无效: {value}")
+    datetime.strptime(stripped, "%Y%m%d")
+    return stripped
+
+
+def default_output_dir() -> Path:
+    """默认输出目录：<strategy-service>/output（容器内即 /app/output）。"""
+    env_dir = os.environ.get("BT_OUTPUT_DIR")
+    if env_dir:
+        return Path(env_dir)
+    return _SCRIPT_SERVICE_DIR / "output"
+
+
+def _fmt_display_date(value: str) -> str:
+    normalized = value.replace("-", "")
+    if len(normalized) == 8:
+        return f"{normalized[:4]}-{normalized[4:6]}-{normalized[6:]}"
+    return value
+
+
+def _json_for_script(obj: object) -> str:
+    """序列化为可安全嵌入 <script> 的 JSON（转义 </ 与行分隔符，防止提前闭合标签）。"""
+    return (
+        json.dumps(obj, ensure_ascii=False)
+        .replace("</", "<\\/")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
 
 # ============================================================
 # 股票池
@@ -62,8 +118,11 @@ def fmt(v):
     return round(v, 6)
 
 
-def run_bt(ts_code, strategy, start="20250601", end="20260617"):
-    """运行单策略回测"""
+def run_bt(ts_code, strategy, start=None, end=None):
+    """运行单策略回测（默认日期区间为截止当日向前 365 天）"""
+    default_start, default_end = default_date_range()
+    start = start or default_start
+    end = end or default_end
     c = BacktestConfig(
         ts_codes=[ts_code],
         strategies=[strategy],
@@ -95,8 +154,11 @@ def to_dict(r):
     }
 
 
-def run_all():
+def run_all(start=None, end=None):
     """Run all 4 strategies on all stocks, return nested dict"""
+    default_start, default_end = default_date_range()
+    start = start or default_start
+    end = end or default_end
     results = {}
     strategies = ["vwm", "bollinger", "combo-vwm-bbr", "adx"]
     total = len(TS_CODES) * len(strategies)
@@ -110,7 +172,7 @@ def run_all():
             label = f"[{count}/{total}] {name} ({ts_code}) - {strat}"
             print(f"  {label}...", flush=True)
             try:
-                r = run_bt(ts_code, strat)
+                r = run_bt(ts_code, strat, start, end)
                 stock_data[strat] = to_dict(r)
                 # Also capture equity curve for NAV charts
                 stock_data[f"{strat}_equity"] = [
@@ -135,8 +197,13 @@ def run_all():
     return results
 
 
-def gen_html(results, out_path):
+def gen_html(results, out_path, start=None, end=None):
     """Generate comprehensive HTML report"""
+    default_start, default_end = default_date_range()
+    start = start or default_start
+    end = end or default_end
+    start_display = _fmt_display_date(start)
+    end_display = _fmt_display_date(end)
     strategies = ["vwm", "bollinger", "combo-vwm-bbr", "adx"]
     strat_labels = {
         "vwm": "VWM趋势",
@@ -234,12 +301,12 @@ def gen_html(results, out_path):
             row_data.append({"ret": avg_ret, "count": len(vals_in_ind)})
         industry_analysis.append({"name": ind, "codes": codes, "data": row_data})
 
-    # Build per-stock NAV chart data JSON
-    nav_json = json.dumps(nav_chart_data)
-    trade_json = json.dumps(trade_data)
-    summary_json = json.dumps(summary)
-    industry_json = json.dumps(industry_analysis)
-    stock_rows_json = json.dumps(stock_rows)
+    # Build per-stock NAV chart data JSON (safe for inline <script> embedding)
+    nav_json = _json_for_script(nav_chart_data)
+    trade_json = _json_for_script(trade_data)
+    summary_json = _json_for_script(summary)
+    industry_json = _json_for_script(industry_analysis)
+    stock_rows_json = _json_for_script(stock_rows)
 
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -343,12 +410,12 @@ body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-ser
 <div class="header">
   <h1>📊 量化策略回测深度分析</h1>
   <div class="subtitle">VWM趋势 · BBR均值回归 · COMBO组合 · ADX趋势强度 — 四大策略全量对比</div>
-  <div class="date-badge">📅 2025-06-01 → 2026-06-17 · {len(stock_rows)} 只股票</div>
+  <div class="date-badge">📅 {start_display} → {end_display} · {len(stock_rows)} 只股票</div>
 </div>
 
 <div class="summary-grid" id="summaryGrid"></div>
 
-<div class="section-title">📈 策略表现概览 <span class="badge">21只股票平均</span></div>
+<div class="section-title">📈 策略表现概览 <span class="badge">{len(stock_rows)}只股票平均</span></div>
 <div class="charts-row">
   <div class="chart-card"><h3>总收益率对比</h3><div id="chartReturn"></div></div>
   <div class="chart-card"><h3>夏普比率对比</h3><div id="chartSharpe"></div></div>
@@ -536,24 +603,20 @@ function renderTable() {{
 
   const tbody = document.getElementById('stockTbody');
   tbody.innerHTML = rows.map(r => {{
-    const getCell = (idx,f) => {{
+    const getCell = (idx,f,last) => {{
+      const border = last ? ' style="border-right:1px solid var(--border)"' : '';
       const c = r.cells[idx];
-      if(!c||c.error) return '<td class="neu">-</td>';
+      if(!c||c.error) return '<td class="neu"'+border+'>-</td>';
       const v = c[f];
-      if(f==='ret'||f==='mdd') return '<td class="'+clsNum(v)+'">'+fmtPct(v)+'</td>';
-      return '<td>'+fmtDec(v,3)+'</td>';
+      if(f==='ret'||f==='mdd') return '<td class="'+clsNum(v)+'"'+border+'>'+fmtPct(v)+'</td>';
+      return '<td'+border+'>'+fmtDec(v,3)+'</td>';
     }};
-    // Color dot by industry
-    let dotColor = '#6366f1';
-    for(const [ind,codes] of Object.entries({{}}) || INDUSTRY_DATA) {{
-      // skip, do it inline
-    }}
     return '<tr style="cursor:pointer" onclick="showTradeModal(\''+r.code+'\')">'+
       '<td><div class="stock-name"><span class="stock-dot" style="background:'+getIndColor(r.code)+'"></span>'+
       r.name+' <span class="stock-code">'+r.code+'</span></div></td>'+
-      getCell(0,'ret')+getCell(0,'sharpe')+'<td style="border-right:1px solid var(--border)">'+getCell(0,'mdd')+
-      getCell(1,'ret')+getCell(1,'sharpe')+'<td style="border-right:1px solid var(--border)">'+getCell(1,'mdd')+
-      getCell(2,'ret')+getCell(2,'sharpe')+'<td style="border-right:1px solid var(--border)">'+getCell(2,'mdd')+
+      getCell(0,'ret')+getCell(0,'sharpe')+getCell(0,'mdd',true)+
+      getCell(1,'ret')+getCell(1,'sharpe')+getCell(1,'mdd',true)+
+      getCell(2,'ret')+getCell(2,'sharpe')+getCell(2,'mdd',true)+
       getCell(3,'ret')+getCell(3,'sharpe')+getCell(3,'mdd')+
     '</tr>';
   }}).join('');
@@ -617,14 +680,6 @@ document.getElementById('navStratFilter').addEventListener('change', function() 
 let distChart = null;
 (function() {{
   const sl = ['VWM趋势','BBR均值回归','COMBO组合','ADX趋势强度'];
-  const series = sl.map(s => {{
-    const data = STOCK_ROWS.map(r => {{
-      const i = ['vwm','bollinger','combo-vwm-bbr','adx'].indexOf(s==='VWM趋势'?'vwm':s==='BBR均值回归'?'bollinger':s==='COMBO组合'?'combo-vwm-bbr':'adx');
-      return (r.cells[i]?.ret||0)*100;
-    }});
-    return {{name:s,type:'boxPlot',data:[{{q1:0,median:0,q3:0,min:-20,max:40}}]}};
-  }});
-  // Use a simpler distribution: scatter chart
   const distData = sl.map(s => {{
     const idx = ['vwm','bollinger','combo-vwm-bbr','adx'].indexOf(s==='VWM趋势'?'vwm':s==='BBR均值回归'?'bollinger':s==='COMBO组合'?'combo-vwm-bbr':'adx');
     const pts = STOCK_ROWS.map((r,i) => ({{x:i,y:(r.cells[idx]?.ret||0)*100}}));
@@ -681,22 +736,52 @@ document.getElementById('tradeModal').addEventListener('click', function(e) {{
     print(f"✅ Write: {out_path}  ({os.path.getsize(out_path) / 1024:.0f} KB)", flush=True)
 
 
-if __name__ == "__main__":
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    default_start, default_end = default_date_range()
+    parser = argparse.ArgumentParser(description="量化策略回测深度分析（VWM/BBR/COMBO/ADX）")
+    parser.add_argument(
+        "--start",
+        type=normalize_date,
+        default=default_start,
+        help=f"回测开始日期 YYYYMMDD 或 YYYY-MM-DD（默认 {default_start}）",
+    )
+    parser.add_argument(
+        "--end",
+        type=normalize_date,
+        default=default_end,
+        help=f"回测结束日期 YYYYMMDD 或 YYYY-MM-DD（默认 {default_end}）",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="报告输出目录（默认 <strategy-service>/output 或环境变量 BT_OUTPUT_DIR）",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     print("=" * 60)
     print("📊 量化策略回测深度分析 — 全量跑")
-    print("   VWM / BBR / COMBO / ADX × 21只股票")
+    print(f"   VWM / BBR / COMBO / ADX × {len(TS_CODES)} 只股票")
+    print(f"   区间: {args.start} ~ {args.end}")
     print("=" * 60, flush=True)
-    results = run_all()
+    results = run_all(args.start, args.end)
+
+    output_dir = Path(args.output_dir) if args.output_dir else default_output_dir()
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     # Save raw data
-    raw_path = "/app/output/bt_deep_analysis_raw.json"
-    Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
-    Path(raw_path).write_text(
-        json.dumps(results, ensure_ascii=False, default=str), encoding="utf-8"
-    )
+    raw_path = output_dir / "bt_deep_analysis_raw.json"
+    raw_path.write_text(json.dumps(results, ensure_ascii=False, default=str), encoding="utf-8")
     print(f"\n✅ Raw data: {raw_path}", flush=True)
 
     # Generate HTML
-    html_path = "/app/output/bt_deep_analysis.html"
-    gen_html(results, html_path)
+    html_path = output_dir / "bt_deep_analysis.html"
+    gen_html(results, html_path, args.start, args.end)
     print(f"\n✅ HTML report: {html_path}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
