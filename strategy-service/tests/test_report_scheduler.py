@@ -944,3 +944,31 @@ class TestReportPushResultHonesty:
         warning_texts = [str(c) for c in mock_logger.warning.call_args_list]
         assert any("未成功" in t for t in warning_texts)
         assert all("已推送" not in str(c) for c in mock_logger.info.call_args_list)
+
+
+class TestSignalSummaryPushResultHonesty:
+    """每日信号汇总：send_alert 返回 False 时不得记「已推送飞书」假成功"""
+
+    @pytest.mark.asyncio
+    async def test_send_alert_false_logs_not_pushed(self):
+        mock_session = MagicMock()
+        mock_session.execute.return_value.fetchall.return_value = []
+        mock_session.execute.return_value.fetchone.return_value = (0,)
+        mock_alert = AsyncMock()
+        mock_alert.enabled = True
+        mock_alert.send_alert = AsyncMock(return_value=False)
+        mock_settings = MagicMock(FEISHU_WEBHOOK="https://webhook.example.com")
+
+        with (
+            patch("services.report_scheduler.signal_summary.get_db_session") as mock_get_db,
+            patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
+            patch("core.config.settings", mock_settings),
+            patch("services.report_scheduler.signal_summary.logger") as mock_logger,
+        ):
+            mock_get_db.return_value.__enter__.return_value = mock_session
+            from services.report_scheduler import _job_daily_signal_summary
+
+            await _job_daily_signal_summary()
+
+        assert any("未成功" in str(c) for c in mock_logger.warning.call_args_list)
+        assert all("已推送" not in str(c) for c in mock_logger.info.call_args_list)

@@ -2,10 +2,21 @@
 
 import time
 from datetime import date
+from pathlib import Path
 
 from shared.structured_log import get_logger
 
 logger = get_logger("services.scheduler.jobs")
+
+
+def _review_share_file() -> Path:
+    """共享复盘文件路径：容器内 /app/shared（挂载），本地检出为仓库根 shared/。"""
+    service_root = Path(__file__).resolve().parents[3]
+    candidates = (service_root / "shared", service_root.parent / "shared")
+    for shared_dir in candidates:
+        if shared_dir.is_dir():
+            return shared_dir / "qts_ai_review.json"
+    return candidates[0] / "qts_ai_review.json"
 
 
 async def ai_review():
@@ -123,9 +134,8 @@ async def ai_review():
             # v2: 同时写入共享文件供 Claw 晚报引用
             try:
                 import json as _json
-                from pathlib import Path as _Path
 
-                review_file = _Path("/app/shared/qts_ai_review.json")
+                review_file = _review_share_file()
                 review_file.write_text(
                     _json.dumps(
                         {
@@ -138,8 +148,12 @@ async def ai_review():
                     ),
                     encoding="utf-8",
                 )
-            except Exception:
-                pass
+            except Exception as write_e:  # noqa: BLE001 - 文件同步失败不影响复盘主流程但须留痕
+                logger.warning(
+                    "[定时任务] AI复盘共享文件写入失败",
+                    error=str(write_e),
+                    error_type=type(write_e).__name__,
+                )
         except Exception as push_e:
             logger.warning(f"[定时任务] AI复盘飞书推送失败(非致命): {push_e}")
 

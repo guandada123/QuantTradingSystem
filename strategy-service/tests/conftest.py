@@ -287,3 +287,11 @@ def mock_db_session():
     session.rollback = AsyncMock()
     session.close = AsyncMock()
     return session
+
+
+@pytest.fixture(autouse=True)
+def _isolate_ai_review_share_file(tmp_path, monkeypatch):
+    """AI 复盘共享文件写入隔离到 tmp_path，避免测试污染仓库 shared/ 目录。"""
+    from services.scheduler.jobs import ai_jobs
+
+    monkeypatch.setattr(ai_jobs, "_review_share_file", lambda: tmp_path / "qts_ai_review.json")
