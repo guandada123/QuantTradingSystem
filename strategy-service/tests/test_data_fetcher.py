@@ -35,7 +35,7 @@ def _default_sources_up(monkeypatch):
     from services import data_fetcher as df
 
     df._source_probe_cache.clear()
-    monkeypatch.setattr(df, "_probe_eastmoney", lambda: True)
+    monkeypatch.setattr(df.probe, "_probe_eastmoney", lambda: True)
     yield
     df._source_probe_cache.clear()
 
@@ -92,7 +92,7 @@ class TestGetCacheTtl:
         import core.config
 
         with patch.object(core.config, "settings", new=None):
-            with patch("services.data_fetcher.logger"):
+            with patch("services.data_fetcher.cache.logger"):
                 ttl = _get_cache_ttl()
         assert ttl == 86400  # _default_cache_ttl
 
@@ -127,7 +127,9 @@ class TestFetchKlineTencent:
         with (
             patch("services.data_fetcher.os.path.exists", return_value=True),
             patch("services.data_fetcher.os.path.getmtime", return_value=now - 100),  # 100秒前
-            patch("services.data_fetcher._get_cache_ttl", return_value=86400),  # TTL=1天，未过期
+            patch(
+                "services.data_fetcher.tencent._get_cache_ttl", return_value=86400
+            ),  # TTL=1天，未过期
             patch("builtins.open", mock_open(read_data=mock_json)),
         ):
             result = fetch_kline_tencent("000001.SZ", "2026-01-01", "2026-06-19")
@@ -151,7 +153,7 @@ class TestFetchKlineTencent:
         with (
             patch("services.data_fetcher.os.path.exists", return_value=True),
             patch("services.data_fetcher.os.path.getmtime", return_value=now - 90000),  # 很久之前
-            patch("services.data_fetcher._get_cache_ttl", return_value=3600),  # TTL=1小时
+            patch("services.data_fetcher.tencent._get_cache_ttl", return_value=3600),  # TTL=1小时
             patch("builtins.open", mock_open(read_data=mock_json)),
             patch("urllib.request.urlopen", return_value=mock_response),
             patch("services.data_fetcher.os.makedirs"),
@@ -174,7 +176,7 @@ class TestFetchKlineTencent:
         with (
             patch("services.data_fetcher.os.path.exists", return_value=True),
             patch("services.data_fetcher.os.path.getmtime", return_value=now - 100),
-            patch("services.data_fetcher._get_cache_ttl", return_value=86400),
+            patch("services.data_fetcher.tencent._get_cache_ttl", return_value=86400),
             patch("builtins.open", mock_open()) as mf,
             patch("urllib.request.urlopen", return_value=mock_response),
             patch("services.data_fetcher.os.makedirs"),
@@ -301,7 +303,7 @@ class TestFetchKlineEastmoney:
         with (
             patch("services.data_fetcher.os.path.exists", return_value=True),
             patch("services.data_fetcher.os.path.getmtime", return_value=now - 90000),
-            patch("services.data_fetcher._get_cache_ttl", return_value=3600),
+            patch("services.data_fetcher.eastmoney._get_cache_ttl", return_value=3600),
             patch("builtins.open", mock_open(read_data=mock_json)),
             patch("urllib.request.urlopen", return_value=mock_response),
             patch("services.data_fetcher.os.makedirs"),
@@ -418,8 +420,8 @@ class TestDataFetcherFetchMarketData:
         fetcher = DataFetcher(config=MagicMock())
         em_data = [{"trade_date": "2026-01-01"}]
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
-            patch("services.data_fetcher.fetch_kline_eastmoney", return_value=em_data),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_eastmoney", return_value=em_data),
         ):
             result = fetcher.fetch_market_data("000001.SZ", "2026-01-01", "2026-06-19")
         assert result == em_data
@@ -428,8 +430,8 @@ class TestDataFetcherFetchMarketData:
         """所有公开源失败 + DataService 未配置 → 返回 [] (lines 333-336)"""
         fetcher = DataFetcher(config=MagicMock())
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
-            patch("services.data_fetcher.fetch_kline_eastmoney", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_eastmoney", return_value=[]),
             patch.object(fetcher, "_get_data_service", return_value=None),
         ):
             result = fetcher.fetch_market_data("000001.SZ", "2026-01-01", "2026-06-19")
@@ -445,8 +447,8 @@ class TestDataFetcherFetchMarketData:
             {"trade_date": date(2026, 1, 1), "open": 10.0, "close": 10.5},
         ]
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
-            patch("services.data_fetcher.fetch_kline_eastmoney", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_eastmoney", return_value=[]),
             patch.object(fetcher, "_get_data_service", return_value=mock_ds),
         ):
             result = fetcher.fetch_market_data("000001.SZ", "2026-01-01", "2026-06-19")
@@ -459,8 +461,8 @@ class TestDataFetcherFetchMarketData:
         mock_ds = MagicMock()
         mock_ds.get_stock_daily_quote.return_value = []
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
-            patch("services.data_fetcher.fetch_kline_eastmoney", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_eastmoney", return_value=[]),
             patch.object(fetcher, "_get_data_service", return_value=mock_ds),
         ):
             result = fetcher.fetch_market_data("000001.SZ", "2026-01-01", "2026-06-19")
@@ -472,8 +474,8 @@ class TestDataFetcherFetchMarketData:
         mock_ds = MagicMock()
         mock_ds.get_stock_daily_quote.side_effect = RuntimeError("挂了")
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
-            patch("services.data_fetcher.fetch_kline_eastmoney", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_eastmoney", return_value=[]),
             patch.object(fetcher, "_get_data_service", return_value=mock_ds),
         ):
             result = fetcher.fetch_market_data("000001.SZ", "2026-01-01", "2026-06-19")
@@ -489,7 +491,7 @@ class TestDataFetcherFetchBenchmark:
         config.benchmark = "000300.SH"
         fetcher = DataFetcher(config=config)
         tencent_data = [{"trade_date": "2026-01-01"}]
-        with patch("services.data_fetcher.fetch_kline_tencent", return_value=tencent_data):
+        with patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=tencent_data):
             result = fetcher.fetch_benchmark_data("2026-01-01", "2026-06-19")
         assert result == tencent_data
 
@@ -518,7 +520,7 @@ class TestDataFetcherFetchBenchmark:
         mock_ak.stock_zh_index_daily = MagicMock(return_value=mock_df)
 
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
             patch.dict("sys.modules", {"akshare": mock_ak}),
         ):
             # 使用 YYYYMMDD 格式的日期，与内部 trade_date 格式一致
@@ -535,7 +537,7 @@ class TestDataFetcherFetchBenchmark:
         # 从 sys.modules 中移除 akshare（若有），触发 import akshare 失败
         saved = _sys.modules.pop("akshare", None)
         try:
-            with patch("services.data_fetcher.fetch_kline_tencent", return_value=[]):
+            with patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]):
                 result = fetcher.fetch_benchmark_data("2026-01-01", "2026-06-19")
             assert result == []
         finally:
@@ -552,7 +554,7 @@ class TestDataFetcherFetchBenchmark:
         mock_ak.stock_zh_index_daily = MagicMock(side_effect=ValueError("API 调用失败"))
 
         with (
-            patch("services.data_fetcher.fetch_kline_tencent", return_value=[]),
+            patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
             patch.dict("sys.modules", {"akshare": mock_ak}),
         ):
             result = fetcher.fetch_benchmark_data("2026-01-01", "2026-06-19")
@@ -566,7 +568,7 @@ class TestDataFetcherFetchBenchmark:
 
         saved = _sys.modules.pop("akshare", None)
         try:
-            with patch("services.data_fetcher.fetch_kline_tencent", return_value=[]):
+            with patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]):
                 result = fetcher.fetch_benchmark_data("2026-01-01", "2026-06-19")
             assert result == []
         finally:
@@ -610,7 +612,7 @@ class TestLocalDbFirst:
     def test_local_db_hit_skips_network(self):
         """本地库有数据 → 直接返回，完全不发起 HTTP 请求"""
         with (
-            patch("services.data_fetcher._fetch_kline_from_db", return_value=self._LOCAL),
+            patch("services.data_fetcher.tencent._fetch_kline_from_db", return_value=self._LOCAL),
             patch("urllib.request.urlopen") as mock_urlopen,
         ):
             result = fetch_kline_tencent("000001.SZ", "2026-06-01", "2026-09-03")
@@ -621,7 +623,7 @@ class TestLocalDbFirst:
     def test_local_db_hit_populates_mem_cache(self):
         """本地库命中后写入内存缓存，同参数二次调用不再查库"""
         with patch(
-            "services.data_fetcher._fetch_kline_from_db", return_value=self._LOCAL
+            "services.data_fetcher.tencent._fetch_kline_from_db", return_value=self._LOCAL
         ) as mock_db:
             fetch_kline_tencent("000001.SZ", "2026-06-01", "2026-09-03")
             fetch_kline_tencent("000001.SZ", "2026-06-01", "2026-09-03")
@@ -645,7 +647,7 @@ class TestLocalDbFirst:
             }
         )
         with (
-            patch("services.data_fetcher._fetch_kline_from_db", return_value=[]),
+            patch("services.data_fetcher.tencent._fetch_kline_from_db", return_value=[]),
             patch("urllib.request.urlopen", return_value=mock_response),
             patch("services.data_fetcher.os.makedirs"),
             patch("services.data_fetcher.os.path.exists", return_value=False),
@@ -663,7 +665,7 @@ class TestLocalDbFirst:
         11 策略 × 1200+ 只股票下同参数会被反复命中，顺序错 = DB QPS 放大量级。
         """
         with patch(
-            "services.data_fetcher._fetch_kline_from_db", return_value=self._LOCAL
+            "services.data_fetcher.tencent._fetch_kline_from_db", return_value=self._LOCAL
         ) as mock_db:
             fetch_kline_tencent("000001.SZ", "2026-06-01", "2026-09-03")
             first = mock_db.call_count
@@ -674,7 +676,7 @@ class TestLocalDbFirst:
 
     def test_freshness_guard_skips_stale_db(self):
         """本地库过旧（max(trade_date) 距今 >5 天）→ 放弃本地源"""
-        with patch("services.data_fetcher._local_db_fresh", return_value=False):
+        with patch("services.data_fetcher.db._local_db_fresh", return_value=False):
             result = _fetch_kline_from_db("000001.SZ", "20260601", "20260903")
 
         assert result == []
@@ -687,7 +689,7 @@ class TestTencentHostRotation:
         """HTTP 200 但业务码非 0（WAF 拦截特征）→ 视同失败，切下一个 host"""
         mock_response = _make_http_response({"code": 1, "msg": "blocked"})
         with (
-            patch("services.data_fetcher._fetch_kline_from_db", return_value=[]),
+            patch("services.data_fetcher.tencent._fetch_kline_from_db", return_value=[]),
             patch("urllib.request.urlopen", return_value=mock_response) as mock_urlopen,
             patch("services.data_fetcher.os.makedirs"),
             patch("services.data_fetcher.os.path.exists", return_value=False),
@@ -701,7 +703,7 @@ class TestTencentHostRotation:
     def test_rotates_host_on_http_exception(self):
         """HTTP 异常（如 WAF 501）→ 同样轮转，最终失败返回 []"""
         with (
-            patch("services.data_fetcher._fetch_kline_from_db", return_value=[]),
+            patch("services.data_fetcher.tencent._fetch_kline_from_db", return_value=[]),
             patch(
                 "urllib.request.urlopen",
                 side_effect=Exception("HTTP Error 501"),
@@ -729,7 +731,7 @@ class TestTencentHostRotation:
             }
         )
         with (
-            patch("services.data_fetcher._fetch_kline_from_db", return_value=[]),
+            patch("services.data_fetcher.tencent._fetch_kline_from_db", return_value=[]),
             patch("urllib.request.urlopen", return_value=mock_response) as mock_urlopen,
             patch("services.data_fetcher.os.makedirs"),
             patch("services.data_fetcher.os.path.exists", return_value=False),
@@ -891,7 +893,7 @@ class TestFetchFailureVisibility:
 
     def test_tencent_all_fail_logs_warning(self, caplog):
         with (
-            patch("services.data_fetcher._fetch_kline_from_db", return_value=[]),
+            patch("services.data_fetcher.tencent._fetch_kline_from_db", return_value=[]),
             patch("urllib.request.urlopen", side_effect=Exception("HTTP Error 501")),
             patch("services.data_fetcher.os.makedirs"),
             patch("services.data_fetcher.os.path.exists", return_value=False),
@@ -942,7 +944,7 @@ class TestSourceProbe:
             calls["n"] += 1
             return False
 
-        monkeypatch.setattr(df, "_probe_eastmoney", fake_probe)
+        monkeypatch.setattr(df.probe, "_probe_eastmoney", fake_probe)
         assert df.source_is_up("eastmoney") is False
         assert df.source_is_up("eastmoney") is False  # 命中 TTL 缓存
         assert calls["n"] == 1, "同一 TTL 内不得重复探测"
@@ -952,7 +954,7 @@ class TestSourceProbe:
         from services import data_fetcher as df
 
         df._source_probe_cache.clear()
-        monkeypatch.setattr(df, "_probe_eastmoney", lambda: False)
+        monkeypatch.setattr(df.probe, "_probe_eastmoney", lambda: False)
         df.source_is_up("eastmoney")  # 触发一次探测并缓存为"宕"
 
         def boom(*a, **k):
@@ -966,8 +968,8 @@ class TestSourceProbe:
         from services import data_fetcher as df
 
         df._source_probe_cache.clear()
-        monkeypatch.setattr(df, "_probe_eastmoney", lambda: False)
+        monkeypatch.setattr(df.probe, "_probe_eastmoney", lambda: False)
         assert df.source_is_up("eastmoney") is False
-        monkeypatch.setattr(df, "_probe_eastmoney", lambda: True)
+        monkeypatch.setattr(df.probe, "_probe_eastmoney", lambda: True)
         df._source_probe_cache["eastmoney"] = (False, 0.0)  # 模拟 TTL 过期
         assert df.source_is_up("eastmoney") is True
