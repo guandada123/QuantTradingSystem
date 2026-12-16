@@ -12,12 +12,33 @@ Usage:
 """
 
 import json
+import os
 import sys
-
-sys.path.insert(0, "/app")
+from datetime import date, timedelta
 from pathlib import Path
 
+_SERVICE_DIR = Path(__file__).resolve().parent.parent
+_REPO_DIR = _SERVICE_DIR.parent
+sys.path.insert(0, str(_SERVICE_DIR))
+sys.path.insert(0, str(_REPO_DIR))
+
 from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日向前 365 天（YYYY-MM-DD）。"""
+    end = today or date.today()
+    return (end - timedelta(days=DEFAULT_LOOKBACK_DAYS)).strftime("%Y-%m-%d"), end.strftime(
+        "%Y-%m-%d"
+    )
+
+
+def default_output_dir() -> Path:
+    """默认输出目录：<strategy-service>/output（容器内即 /app/output）。"""
+    return Path(os.environ.get("BT_OUTPUT_DIR", str(_SERVICE_DIR / "output")))
+
 
 STOCK_NAMES = {
     "002049.SZ": "紫光国微",
@@ -55,22 +76,23 @@ PARAM_SETS = [
     ("fast5-9-5-3", {"period": 9, "k_smooth": 5, "d_smooth": 3}),
 ]
 
-OUT_JSON = Path("/app/output/kdj_param_sensitivity.json")
+OUT_JSON = default_output_dir() / "kdj_param_sensitivity.json"
 
 
 def run():
+    start_date, end_date = default_date_range()
     cfg = BacktestConfig(
         ts_codes=TS_CODES,
         strategies=["kdj"],
-        start_date="2025-01-01",
-        end_date="2026-08-03",
+        start_date=start_date,
+        end_date=end_date,
         initial_cash=100000,
     )
     engine = EnhancedBacktestEngine(cfg)
 
     data_cache: dict[str, list] = {}
     for code in TS_CODES:
-        data = engine.fetch_market_data(code, "2025-01-01", "2026-08-03")
+        data = engine.fetch_market_data(code, start_date, end_date)
         if data and len(data) >= 60:
             data_cache[code] = data
 
@@ -115,8 +137,13 @@ def run():
             "avg_sharpe": round(avg_s, 2),
         }
 
+    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
     OUT_JSON.write_text(
-        json.dumps({"generated_at": "2026-08-04", "results": results}, ensure_ascii=False, indent=2)
+        json.dumps(
+            {"generated_at": date.today().isoformat(), "results": results},
+            ensure_ascii=False,
+            indent=2,
+        )
     )
     print(f"\n输出: {OUT_JSON}")
 

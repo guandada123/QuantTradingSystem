@@ -1,12 +1,35 @@
 """COMBO 策略回测 HTML 报告生成器 — VWM + BBR + 组合对比"""
 
 import json
+import os
 import sys
-
-sys.path.insert(0, "/app")
+from datetime import date, timedelta
 from pathlib import Path
 
+_SERVICE_DIR = Path(__file__).resolve().parent.parent
+_REPO_DIR = _SERVICE_DIR.parent
+sys.path.insert(0, str(_SERVICE_DIR))
+sys.path.insert(0, str(_REPO_DIR))
+
 from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日向前 365 天（YYYYMMDD）。"""
+    end = today or date.today()
+    return (end - timedelta(days=DEFAULT_LOOKBACK_DAYS)).strftime("%Y%m%d"), end.strftime("%Y%m%d")
+
+
+def default_output_dir() -> Path:
+    """默认输出目录：<strategy-service>/output（容器内即 /app/output）。"""
+    return Path(os.environ.get("BT_OUTPUT_DIR", str(_SERVICE_DIR / "output")))
+
+
+def _fmt_display(value: str) -> str:
+    raw = value.replace("-", "")
+    return f"{raw[:4]}-{raw[4:6]}-{raw[6:]}" if len(raw) == 8 else value
 
 
 def fmt_pct(v):
@@ -43,34 +66,37 @@ STOCK_NAMES = {
 }
 
 
-def bt_combo(ts_code):
+def bt_combo(ts_code, start=None, end=None):
+    default_start, default_end = default_date_range()
     c = BacktestConfig(
         ts_codes=[ts_code],
         strategies=["combo-vwm-bbr"],
-        start_date="20250601",
-        end_date="20260617",
+        start_date=start or default_start,
+        end_date=end or default_end,
         initial_cash=100000,
     )
     return EnhancedBacktestEngine(c).run()
 
 
-def bt_vwm(ts_code):
+def bt_vwm(ts_code, start=None, end=None):
+    default_start, default_end = default_date_range()
     c = BacktestConfig(
         ts_codes=[ts_code],
         strategies=["vwm"],
-        start_date="20250601",
-        end_date="20260617",
+        start_date=start or default_start,
+        end_date=end or default_end,
         initial_cash=100000,
     )
     return EnhancedBacktestEngine(c).run()
 
 
-def bt_bbr(ts_code):
+def bt_bbr(ts_code, start=None, end=None):
+    default_start, default_end = default_date_range()
     c = BacktestConfig(
         ts_codes=[ts_code],
         strategies=["bollinger"],
-        start_date="20250601",
-        end_date="20260617",
+        start_date=start or default_start,
+        end_date=end or default_end,
         initial_cash=100000,
     )
     return EnhancedBacktestEngine(c).run()
@@ -92,15 +118,18 @@ def get_pnl(trade):
 
 
 def gen_report(ts_codes):
-    out_dir = Path("/app/output")
+    out_dir = default_output_dir()
     out_dir.mkdir(parents=True, exist_ok=True)
+    start_date, end_date = default_date_range()
+    start_disp = _fmt_display(start_date)
+    end_disp = _fmt_display(end_date)
     for ts_code in ts_codes.strip().split(","):
         ts_code = ts_code.strip()
         name = STOCK_NAMES.get(ts_code, ts_code)
         print(f"生成: {name} ({ts_code})...")
-        rc = bt_combo(ts_code)
-        rv = bt_vwm(ts_code)
-        rb = bt_bbr(ts_code)
+        rc = bt_combo(ts_code, start_date, end_date)
+        rv = bt_vwm(ts_code, start_date, end_date)
+        rb = bt_bbr(ts_code, start_date, end_date)
         trade_rows = ""
         trades = list(getattr(rc, "trades", []) or [])
         nav_data = []
@@ -125,6 +154,8 @@ def gen_report(ts_codes):
         def mb(l, v, c=""):
             return f'<div class="card"><div class="label">{l}</div><div class="value {" " + c if c else ""}">{v}</div></div>'
 
+        # 提前转义 </（f-string 表达式内反斜杠在 target-version py311 下非法）
+        nav_json = json.dumps(nav_data).replace("</", "<\\/")
         html = f'''<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -152,7 +183,7 @@ h1{{font-size:24px;margin-bottom:6px;color:#f0f4ff}}
 </style></head>
 <body>
 <h1>📊 组合策略回测 — {name}</h1>
-<div class="subtitle">{ts_code} · 2025-06-01 → 2026-06-17</div>
+<div class="subtitle">{ts_code} · {start_disp} → {end_disp}</div>
 <div id="navChart"></div>
 <div class="metrics">
 {mb("COMBO总收益", fmt_pct(rc.total_return), "positive" if rc.total_return > 0 else "negative")}
@@ -176,7 +207,7 @@ h1{{font-size:24px;margin-bottom:6px;color:#f0f4ff}}
 <table><thead><tr><th>日期</th><th>代码</th><th>方向</th><th>价格</th><th>数量</th><th>盈亏</th></tr></thead>
 <tbody>{trade_rows}</tbody></table></div>
 <script>
-const navData = {json.dumps(nav_data)};
+const navData = {nav_json};
 new ApexCharts(document.querySelector('#navChart'),{{
   series:[{{name:'COMBO净值',data:navData.map(d=>({{x:d[0],y:d[1]}}))}}],
   chart:{{type:'area',height:280,toolbar:{{show:false}},background:'#0c121c',foreColor:'#6a7a8e'}},
