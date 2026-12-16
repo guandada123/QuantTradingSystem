@@ -144,6 +144,21 @@ async def health_monitor_status():
 
 @router.post("/health-monitor/test-alert")
 async def health_monitor_test_alert():
-    """发送测试告警（手动触发）"""
+    """发送测试告警（手动触发）：未配置 Webhook 返回 503，业务码失败返回 502"""
+    from core.config import settings
+    from services.feishu_alert import AlertLevel, AlertType, get_alert_service
+
     logger.info("手动触发健康监控测试告警")
-    return {"status": "ok", "message": "测试告警已发送（如需实际推送请配置飞书 Webhook）"}
+    alert = get_alert_service(settings.FEISHU_WEBHOOK)
+    if not alert or not alert.enabled:
+        raise HTTPException(status_code=503, detail="飞书 Webhook 未配置，无法发送测试告警")
+    pushed = await alert.send_alert(
+        alert_type=AlertType.SYSTEM_ERROR,
+        level=AlertLevel.INFO,
+        title="🧪 测试告警",
+        content="这是一条来自量化交易系统 strategy-service 的测试消息。\n\n如果你收到这条消息，说明飞书告警通道工作正常！",
+        data={"source": "strategy-service"},
+    )
+    if not pushed:
+        raise HTTPException(status_code=502, detail="飞书测试告警发送失败（业务码校验未通过）")
+    return {"status": "ok", "message": "测试告警已发送"}
