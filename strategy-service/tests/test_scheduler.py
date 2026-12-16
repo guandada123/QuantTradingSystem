@@ -1107,24 +1107,27 @@ class TestJobTimeoutKilling:
         import ast
         import os
 
-        jobs_path = os.path.join(
+        jobs_dir = os.path.join(
             os.path.dirname(__file__),
             "..",
             "services",
             "scheduler",
-            "jobs.py",
+            "jobs",
         )
-        jobs_path = os.path.abspath(jobs_path)
-        with open(jobs_path) as f:
-            tree = ast.parse(f.read())
+        jobs_dir = os.path.abspath(jobs_dir)
 
         async_funcs_with_try = 0
-        for node in ast.walk(tree):
-            if isinstance(node, ast.AsyncFunctionDef):
-                for child in ast.walk(node):
-                    if isinstance(child, ast.Try):
-                        async_funcs_with_try += 1
-                        break
+        for fname in sorted(os.listdir(jobs_dir)):
+            if not fname.endswith(".py"):
+                continue
+            with open(os.path.join(jobs_dir, fname)) as f:
+                tree = ast.parse(f.read())
+            for node in ast.walk(tree):
+                if isinstance(node, ast.AsyncFunctionDef):
+                    for child in ast.walk(node):
+                        if isinstance(child, ast.Try):
+                            async_funcs_with_try += 1
+                            break
 
         assert async_funcs_with_try >= 6, (
             f"期望至少 6 个 async 函数有 try, 实际 {async_funcs_with_try}"
