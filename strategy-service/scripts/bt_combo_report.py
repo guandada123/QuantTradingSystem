@@ -154,6 +154,8 @@ def gen_report(ts_codes):
         def mb(l, v, c=""):
             return f'<div class="card"><div class="label">{l}</div><div class="value {" " + c if c else ""}">{v}</div></div>'
 
+        # 提前转义 </（f-string 表达式内反斜杠在 target-version py311 下非法）
+        nav_json = json.dumps(nav_data).replace("</", "<\\/")
         html = f'''<!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -205,7 +207,7 @@ h1{{font-size:24px;margin-bottom:6px;color:#f0f4ff}}
 <table><thead><tr><th>日期</th><th>代码</th><th>方向</th><th>价格</th><th>数量</th><th>盈亏</th></tr></thead>
 <tbody>{trade_rows}</tbody></table></div>
 <script>
-const navData = {json.dumps(nav_data).replace("</", "<\\/")};
+const navData = {nav_json};
 new ApexCharts(document.querySelector('#navChart'),{{
   series:[{{name:'COMBO净值',data:navData.map(d=>({{x:d[0],y:d[1]}}))}}],
   chart:{{type:'area',height:280,toolbar:{{show:false}},background:'#0c121c',foreColor:'#6a7a8e'}},
