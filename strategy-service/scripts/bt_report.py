@@ -10,12 +10,35 @@ VWM 策略回测 HTML 报告生成器
 """
 
 import json
+import os
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
-sys.path.insert(0, "/app")
+_SERVICE_DIR = Path(__file__).resolve().parent.parent
+_REPO_DIR = _SERVICE_DIR.parent
+sys.path.insert(0, str(_SERVICE_DIR))
+sys.path.insert(0, str(_REPO_DIR))
 
 from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日向前 365 天（YYYYMMDD）。"""
+    end = today or date.today()
+    return (end - timedelta(days=DEFAULT_LOOKBACK_DAYS)).strftime("%Y%m%d"), end.strftime("%Y%m%d")
+
+
+def default_output_dir() -> Path:
+    """默认输出目录：<strategy-service>/output（容器内即 /app/output）。"""
+    return Path(os.environ.get("BT_OUTPUT_DIR", str(_SERVICE_DIR / "output")))
+
+
+def _fmt_display(value: str) -> str:
+    raw = value.replace("-", "")
+    return f"{raw[:4]}-{raw[4:6]}-{raw[6:]}" if len(raw) == 8 else value
 
 
 def fmt_pct(v: float) -> str:
@@ -26,13 +49,22 @@ def fmt_num(v: float, d: int = 2) -> str:
     return f"{v:.{d}f}"
 
 
-def backtest_stock(ts_code: str, name: str = "", strategy: str = "vwm") -> dict:
+def backtest_stock(
+    ts_code: str,
+    name: str = "",
+    strategy: str = "vwm",
+    start: str | None = None,
+    end: str | None = None,
+) -> dict:
     """运行单只股票回测，返回详细的回测数据"""
+    default_start, default_end = default_date_range()
+    start = start or default_start
+    end = end or default_end
     config = BacktestConfig(
         ts_codes=[ts_code],
         strategies=[strategy],
-        start_date="20250601",
-        end_date="20260617",
+        start_date=start,
+        end_date=end,
         initial_cash=100000,
     )
     engine = EnhancedBacktestEngine(config)
@@ -75,6 +107,8 @@ def backtest_stock(ts_code: str, name: str = "", strategy: str = "vwm") -> dict:
         "ts_code": ts_code,
         "name": name or ts_code,
         "strategy": strategy,
+        "start_date": start,
+        "end_date": end,
         "metrics": {
             "total_return": fmt_pct(result.total_return),
             "total_return_raw": result.total_return,
@@ -102,9 +136,11 @@ def generate_html(data: dict) -> str:
     ts_code = data["ts_code"]
     name = data["name"]
 
-    # 净值数据 JSON 行（避免 HTML 中的特殊字符问题）
-    eq_json = json.dumps(eq, ensure_ascii=False)
-    trades_json = json.dumps(tds, ensure_ascii=False)
+    # 净值数据 JSON 行（转义 </ 防止内嵌 script 提前闭合）
+    eq_json = json.dumps(eq, ensure_ascii=False).replace("</", "<\\/")
+    trades_json = json.dumps(tds, ensure_ascii=False).replace("</", "<\\/")
+    start_disp = _fmt_display(data.get("start_date", ""))
+    end_disp = _fmt_display(data.get("end_date", ""))
 
     # 交易水平线条
     trade_lines = ""
@@ -168,7 +204,7 @@ tr:hover td {{ background: #f8fafc; }}
 <body>
 
 <h1>{name} <span style="color:#64748b;font-weight:400;">{ts_code}</span></h1>
-<p class="subtitle">VWM 策略 · 2025-06-01 → 2026-06-17 · 个股优化参数</p>
+<p class="subtitle">VWM 策略 · {start_disp} → {end_disp} · 个股优化参数</p>
 
 <div class="grid">
   <div class="card"><div class="label">Total Return</div><div class="value {"positive" if m["total_return_raw"] >= 0 else "negative"}">{m["total_return"]}</div></div>
@@ -260,8 +296,8 @@ def main():
         "002230.SZ": "科大讯飞",
     }
 
-    out_dir = Path("/app/output")
-    out_dir.mkdir(exist_ok=True)
+    out_dir = default_output_dir()
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     for code in codes:
         name = name_map.get(code, code)

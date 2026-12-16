@@ -2,9 +2,26 @@
 """Quick VBM backtest - inline"""
 
 import sys
+from datetime import date, timedelta
+from pathlib import Path
 
-sys.path.insert(0, "/app")
+_SERVICE_DIR = Path(__file__).resolve().parent.parent
+_REPO_DIR = _SERVICE_DIR.parent
+sys.path.insert(0, str(_SERVICE_DIR))
+sys.path.insert(0, str(_REPO_DIR))
+
 from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日向前 365 天（YYYYMMDD）。"""
+    end = today or date.today()
+    return (end - timedelta(days=DEFAULT_LOOKBACK_DAYS)).strftime("%Y%m%d"), end.strftime("%Y%m%d")
+
+
+START_DATE, END_DATE = default_date_range()
 
 codes = [
     "002049.SZ",
@@ -34,7 +51,7 @@ codes = [
 results = []
 for code in codes:
     c = BacktestConfig(
-        ts_codes=[code], strategies=["vbm"], start_date="20250601", end_date="20260617"
+        ts_codes=[code], strategies=["vbm"], start_date=START_DATE, end_date=END_DATE
     )
     r = EnhancedBacktestEngine(c).run()
     results.append(
