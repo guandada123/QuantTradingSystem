@@ -858,7 +858,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_stop_loss_triggered_no_auto_execute(self):
         """止损触发但 AUTO_EXECUTE_STOP_LOSS=False：只报警不自动平仓"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch as mock_settings, feishu_patch:
@@ -885,7 +885,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_stop_loss_triggered_with_auto_execute(self):
         """止损触发 + AUTO_EXECUTE_STOP_LOSS=True：自动平仓"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch as mock_settings, feishu_patch:
@@ -924,7 +924,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_stop_loss_auto_execute_fails(self):
         """止损自动平仓失败时记录错误但不抛异常"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch as mock_settings, feishu_patch:
@@ -962,7 +962,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_stop_loss_auto_execute_raises_exception(self):
         """止损自动平仓抛出异常时被捕获"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch as mock_settings, feishu_patch:
@@ -994,7 +994,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_take_profit_triggered_with_auto_execute(self):
         """止盈触发 + AUTO_EXECUTE_TAKE_PROFIT=True：自动平仓"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch as mock_settings, feishu_patch:
@@ -1033,7 +1033,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_take_profit_no_auto_execute(self):
         """止盈触发但 AUTO_EXECUTE_TAKE_PROFIT=False：只报警"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch as mock_settings, feishu_patch:
@@ -1059,7 +1059,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_stop_loss_feishu_alert_exception(self):
         """止损飞书告警异常被捕获"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict(
             "sys.modules",
             {
@@ -1091,7 +1091,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_no_alerts_for_normal_position(self):
         """正常持仓不触发任何告警"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch, feishu_patch:
@@ -1114,7 +1114,7 @@ class TestRiskControllerMonitorPositions:
 
     def test_current_price_none_falls_back_to_cost(self):
         """current_price=None 时回退到 cost_price，不触发告警"""
-        settings_patch = patch("services.risk_controller.settings")
+        settings_patch = patch("services.risk_controller.monitor.settings")
         feishu_patch = patch.dict("sys.modules", {"services.feishu_alert": MagicMock()})
 
         with settings_patch, feishu_patch:

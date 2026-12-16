@@ -604,10 +604,10 @@ def test_get_risk_is_read_only_and_account_scoped(client, mock_db, trigger, monk
         conn.execute(text("PRAGMA query_only = ON"))
         mock_db.execute.side_effect = conn.execute
         with (
-            patch.object(risk, "fire_alert") as notify,
+            patch("services.risk_controller.monitor.fire_alert") as notify,
             patch.object(risk.RiskController, "log_risk_event") as log_event,
             patch("services.position_manager.PositionManager.close_position") as close,
-            patch.object(risk, "circuit_breaker") as breaker,
+            patch("services.risk_controller.monitor.circuit_breaker") as breaker,
         ):
             monitor = client.get("/api/v1/risk/monitor?execute=true")
             assert monitor.status_code == 200
