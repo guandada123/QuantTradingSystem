@@ -447,6 +447,7 @@ class TestHealthMonitorTestAlert:
         from unittest.mock import AsyncMock
 
         mock_alert = AsyncMock()
+        mock_alert.send_alert.return_value = True
         monitor.alert_service = mock_alert
         main_module.health_monitor = monitor
 
@@ -457,6 +458,25 @@ class TestHealthMonitorTestAlert:
         assert data["success"] is True
         assert "测试告警已发送" in data["message"]
         mock_alert.send_alert.assert_awaited_once()
+
+    def test_alert_business_failure_returns_502(self):
+        """send_alert 返回 False（业务码失败/限流）→ 502，不得报已发送"""
+        import main as main_module
+        from fastapi.testclient import TestClient
+        from services.health_monitor import HealthMonitor
+
+        monitor = HealthMonitor(alert_service=None)
+        from unittest.mock import AsyncMock
+
+        mock_alert = AsyncMock()
+        mock_alert.send_alert.return_value = False
+        monitor.alert_service = mock_alert
+        main_module.health_monitor = monitor
+
+        client = TestClient(main_module.app)
+        resp = client.post("/api/v1/health-monitor/test-alert")
+        assert resp.status_code == 502
+        assert "发送失败" in resp.json()["detail"]
 
     def test_alert_send_failure(self):
         """发送异常时返回 500"""

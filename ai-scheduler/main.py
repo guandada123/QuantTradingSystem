@@ -166,12 +166,19 @@ async def health_monitor_test_alert():
     if health_monitor is None or health_monitor.alert_service is None:
         raise HTTPException(status_code=503, detail="飞书告警服务未配置（FEISHU_WEBHOOK 未设置）")
     try:
-        await health_monitor.alert_service.send_alert(
+        sent = await health_monitor.alert_service.send_alert(
             title="🧪 测试告警",
             content="这是一条来自量化交易系统 AI 调度器的测试消息。\n\n如果你收到这条消息，说明飞书告警通道工作正常！",
             level=AlertLevel.INFO,
         )
+        if sent is False:
+            raise HTTPException(
+                status_code=502,
+                detail="飞书测试告警发送失败（业务码校验未通过或被限流）",
+            )
         return {"success": True, "message": "测试告警已发送到飞书群"}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"测试告警发送失败: {e}")
         raise HTTPException(status_code=500, detail=f"发送失败: {str(e)}") from e

@@ -77,8 +77,24 @@ class TestHealthAlertService:
         mock_http_client.return_value.__aenter__.return_value = mock_client
 
         # 不应抛出任何异常
-        await alert_service.send_alert("失败告警", "发送失败", AlertLevel.WARNING)
+        ok = await alert_service.send_alert("失败告警", "发送失败", AlertLevel.WARNING)
+        assert ok is False
         mock_client.post.assert_called_once()
+
+    @pytest.mark.asyncio
+    @patch("services.feishu_alert.httpx.AsyncClient")
+    async def test_send_alert_business_error_returns_false(self, mock_http_client, alert_service):
+        """HTTP 200 但业务 code != 0 → 返回 False"""
+        from services.feishu_alert import AlertLevel
+
+        mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {"code": 19024, "msg": "Key Words Not Found"}
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_resp)
+        mock_http_client.return_value.__aenter__.return_value = mock_client
+
+        ok = await alert_service.send_alert("业务失败", "x", AlertLevel.INFO)
+        assert ok is False
 
     @pytest.mark.asyncio
     @patch("services.feishu_alert.httpx.AsyncClient")

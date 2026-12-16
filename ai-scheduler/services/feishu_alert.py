@@ -46,12 +46,14 @@ class HealthAlertService:
         self._last_alerts[alert_key] = now
         return True
 
-    async def send_alert(self, title: str, content: str, level: AlertLevel = AlertLevel.INFO):
-        """发送飞书卡片告警"""
+    async def send_alert(
+        self, title: str, content: str, level: AlertLevel = AlertLevel.INFO
+    ) -> bool:
+        """发送飞书卡片告警；返回真实送达结果（限流/业务码失败/异常均为 False）"""
         alert_key = f"{level.value}:{title}"
         if not self._should_send(alert_key):
             logger.debug(f"告警被速率限制: {title}")
-            return
+            return False
 
         template = LEVEL_TEMPLATE.get(level, "blue")
         tid = trace_id_var.get()
@@ -92,10 +94,12 @@ class HealthAlertService:
             ok, detail = verify_feishu_webhook_response(resp)
             if ok:
                 logger.info(f"飞书告警已发送: {title}")
-            else:
-                logger.error(f"飞书告警发送失败: {detail}")
+                return True
+            logger.error(f"飞书告警发送失败: {detail}")
+            return False
         except Exception as e:
             logger.error(f"飞书告警发送异常: {e}")
+            return False
 
     async def send_health_report(self, services_status: dict[str, bool]):
         """发送所有服务健康状态报告"""
@@ -117,7 +121,7 @@ class HealthAlertService:
 
         await self.send_alert(title, content, level)
 
-    async def send_service_down(self, service_name: str, error: str):
+    async def send_service_down(self, service_name: str, error: str) -> bool:
         """服务不可达告警"""
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         content = (
@@ -126,13 +130,13 @@ class HealthAlertService:
             f"**告警时间**: {timestamp}\n\n"
             f"请立即检查服务状态！"
         )
-        await self.send_alert(
+        return await self.send_alert(
             f"🚨 服务宕机: {service_name}",
             content,
             AlertLevel.CRITICAL,
         )
 
-    async def send_service_recovered(self, service_name: str):
+    async def send_service_recovered(self, service_name: str) -> bool:
         """服务恢复通知"""
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         tid = trace_id_var.get()
@@ -172,7 +176,9 @@ class HealthAlertService:
             ok, detail = verify_feishu_webhook_response(resp)
             if ok:
                 logger.info(f"飞书恢复通知已发送: {service_name}")
-            else:
-                logger.error(f"飞书告警发送失败: {detail}")
+                return True
+            logger.error(f"飞书告警发送失败: {detail}")
+            return False
         except Exception as e:
             logger.error(f"飞书告警发送异常: {e}")
+            return False
