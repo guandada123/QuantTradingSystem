@@ -39,11 +39,13 @@ import time
 import urllib.request
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+# 直接 `python shared/refresh_stock_names.py` 运行时 sys.path[0] 是 shared/，
+# 补上仓库根才能按包路径导入共享模块。
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-from shared.stock_symbol import tencent_market_prefix, tencent_symbol  # noqa: E402
+from shared.stock_symbol import market_prefix  # noqa: E402 — 全仓唯一真源（含 5 开头沪市 ETF）
 
 MAPPING_FILE = Path(__file__).resolve().parent / "astock_code_name.json"
 
@@ -59,14 +61,9 @@ TIMEOUT = 10
 MAX_ATTEMPTS = 2  # 每个批次最多尝试次数（跨 host 各一次）
 
 
-def market_prefix(code: str) -> str:
-    """6 位代码 → 腾讯市场前缀（委托共享 tencent_market_prefix，覆盖 920 北交所等）"""
-    return tencent_market_prefix(code)
-
-
 def fetch_batch(codes: list[str]) -> dict[str, str]:
     """批量拉取名称；返回 {6位代码: 名称}。失败返回空 dict（由调用方保留旧值）"""
-    symbols = ",".join(tencent_symbol(c) for c in codes)
+    symbols = ",".join(f"{market_prefix(c)}{c}" for c in codes)
 
     for attempt in range(MAX_ATTEMPTS):
         host = QUOTE_HOSTS[attempt % len(QUOTE_HOSTS)]

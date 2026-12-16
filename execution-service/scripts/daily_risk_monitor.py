@@ -160,7 +160,8 @@ class DailyRiskMonitor:
             print(f"  检查实盘持仓: {len(live_holdings)} 只")
             for h in live_holdings:
                 holding = create_portfolio_holding_from_dict(h)
-                # 2026-12-03：沪市含 5 开头 ETF；2026-12-16：统一走共享腾讯符号（覆盖北交所 bj）
+                # 2026-12-16：统一走 shared.stock_symbol.tencent_symbol（市场前缀含 5 开头沪市 ETF、
+                # 深市 15/16/18 与北交所 bj，避免二元前缀误判）
                 symbol = tencent_symbol(h["code"])
 
                 market_data = await self._get_market_data(symbol)
@@ -187,7 +188,8 @@ class DailyRiskMonitor:
             print(f"  检查模拟盘持仓: {len(sim_holdings)} 只")
             for h in sim_holdings:
                 holding = create_portfolio_holding_from_dict(h)
-                # 2026-12-03：沪市含 5 开头 ETF；2026-12-16：统一走共享腾讯符号（覆盖北交所 bj）
+                # 2026-12-16：统一走 shared.stock_symbol.tencent_symbol（市场前缀含 5 开头沪市 ETF、
+                # 深市 15/16/18 与北交所 bj，避免二元前缀误判）
                 symbol = tencent_symbol(h["code"])
 
                 market_data = await self._get_market_data(symbol)

@@ -3,7 +3,7 @@
 import pytest
 
 from shared.stock_name import resolve_name
-from shared.stock_symbol import normalize_ts_code, tencent_market_prefix, tencent_symbol
+from shared.stock_symbol import market_prefix, normalize_ts_code, tencent_symbol
 
 
 @pytest.mark.parametrize(
@@ -54,7 +54,9 @@ def test_stock_name_resolves_bse_920_code():
         ("000001", "sz000001"),
         ("SZ000001", "sz000001"),
         ("200002", "sz200002"),
+        ("159915", "sz159915"),
         ("300750", "sz300750"),
+        ("588170", "sh588170"),
         ("920002.BJ", "bj920002"),
         ("920002", "bj920002"),
         ("BJ920002", "bj920002"),
@@ -72,7 +74,9 @@ def test_tencent_symbol_formats(raw, expected):
     [
         ("600519.SH", "sh"),
         ("600519", "sh"),
+        ("588170", "sh"),
         ("000001", "sz"),
+        ("159915", "sz"),
         ("300750", "sz"),
         ("920002.BJ", "bj"),
         ("920002", "bj"),
@@ -81,5 +85,5 @@ def test_tencent_symbol_formats(raw, expected):
         ("SZ000001", "sz"),
     ],
 )
-def test_tencent_market_prefix(raw, expected):
-    assert tencent_market_prefix(raw) == expected
+def test_market_prefix(raw, expected):
+    assert market_prefix(raw) == expected

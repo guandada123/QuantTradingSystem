@@ -360,7 +360,8 @@ async def main():
         print("  [WARN] 实盘总资产缺失（summary/live.total_assets）→ R7 仓位上限检查将被跳过")
     for h in live_holdings:
         holding = create_portfolio_holding_from_dict(h)
-        # 2026-12-03：沪市含 5 开头 ETF；2026-12-16：统一走共享腾讯符号（覆盖北交所 bj）
+        # 2026-12-16：统一走 shared.stock_symbol.tencent_symbol（市场前缀含 5 开头沪市 ETF、
+        # 深市 15/16/18 与北交所 bj，避免二元前缀误判）
         symbol = tencent_symbol(h["code"])
         market_data = await _fetch_market_data(symbol)
         price = _resolve_price(market_data, h)
