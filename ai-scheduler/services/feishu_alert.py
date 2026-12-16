@@ -8,6 +8,7 @@ from enum import Enum
 
 import httpx
 
+from shared.feishu_webhook import verify_feishu_webhook_response
 from shared.middleware import trace_id_var
 
 logger = logging.getLogger(__name__)
@@ -88,10 +89,11 @@ class HealthAlertService:
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.post(self.webhook_url, json=card)
-                if resp.status_code != 200:
-                    logger.error(f"飞书告警发送失败: {resp.status_code} {resp.text}")
-                else:
-                    logger.info(f"飞书告警已发送: {title}")
+            ok, detail = verify_feishu_webhook_response(resp)
+            if ok:
+                logger.info(f"飞书告警已发送: {title}")
+            else:
+                logger.error(f"飞书告警发送失败: {detail}")
         except Exception as e:
             logger.error(f"飞书告警发送异常: {e}")
 
@@ -167,9 +169,10 @@ class HealthAlertService:
         try:
             async with httpx.AsyncClient(timeout=10) as client:
                 resp = await client.post(self.webhook_url, json=card)
-                if resp.status_code != 200:
-                    logger.error(f"飞书告警发送失败: {resp.status_code} {resp.text}")
-                else:
-                    logger.info(f"飞书恢复通知已发送: {service_name}")
+            ok, detail = verify_feishu_webhook_response(resp)
+            if ok:
+                logger.info(f"飞书恢复通知已发送: {service_name}")
+            else:
+                logger.error(f"飞书告警发送失败: {detail}")
         except Exception as e:
             logger.error(f"飞书告警发送异常: {e}")

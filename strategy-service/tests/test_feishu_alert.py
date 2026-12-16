@@ -51,6 +51,7 @@ def mock_httpx():
         # 关键修复: post.return_value 必须用 MagicMock，避免响应对象的 .json() 返回协程
         # (AsyncMock 子 mock 继承类型，.json() → coroutine → 未 await → RuntimeWarning)
         instance.post.return_value = MagicMock()
+        instance.post.return_value.json.return_value = {"code": 0}
         yield instance
 
 
@@ -125,6 +126,23 @@ class TestSendAlert:
     async def test_http_non_200_returns_false(self, mock_httpx):
         """非 200 响应 → 返回 False"""
         mock_httpx.post.return_value.status_code = 403
+        service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
+        result = await service.send_alert(
+            AlertType.SYSTEM_ERROR,
+            AlertLevel.WARNING,
+            "x",
+            "x",
+        )
+        assert result is False
+
+    @pytest.mark.asyncio
+    async def test_http_200_business_error_returns_false(self, mock_httpx):
+        """HTTP 200 但飞书业务 code≠0 → 不得当成功"""
+        mock_httpx.post.return_value.status_code = 200
+        mock_httpx.post.return_value.json.return_value = {
+            "code": 19024,
+            "msg": "Key Words Not Found",
+        }
         service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
         result = await service.send_alert(
             AlertType.SYSTEM_ERROR,
