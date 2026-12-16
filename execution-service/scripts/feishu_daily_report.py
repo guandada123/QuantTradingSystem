@@ -33,6 +33,7 @@ from services.advanced_risk_rules import (
 )
 
 from shared.risk_config import RiskConfig
+from shared.stock_symbol import market_prefix
 
 # ─── 路径配置 ───
 WORK_DIR = Path(os.path.dirname(os.path.dirname(__file__)))
@@ -359,8 +360,9 @@ async def main():
         print("  [WARN] 实盘总资产缺失（summary/live.total_assets）→ R7 仓位上限检查将被跳过")
     for h in live_holdings:
         holding = create_portfolio_holding_from_dict(h)
-        # 2026-12-03：沪市含 5 开头的 ETF（588170 科创半导此前被误判 sz，ATR/target 全缺失）
-        symbol = f"sh{h['code']}" if h["code"].startswith(("6", "5")) else f"sz{h['code']}"
+        # 2026-12-16（disc-20261204-01）：市场前缀走 shared.stock_symbol.market_prefix 唯一真源
+        # （含 5 开头沪市 ETF —— 588170 曾因此前二元前缀被误判 sz、ATR/target 全缺失）
+        symbol = f"{market_prefix(h['code'])}{h['code']}"
         market_data = await _fetch_market_data(symbol)
         price = _resolve_price(market_data, h)
         position_value = h.get("shares", 0) * price
@@ -407,7 +409,7 @@ async def main():
                 "buy_date": p.get("first_buy_date", ""),
             }
         )
-        symbol = f"sh{code}" if code.startswith(("6", "5")) else f"sz{code}"
+        symbol = f"{market_prefix(code)}{code}"
         market_data = await _fetch_market_data(symbol)
         price = _resolve_price(market_data, p)
         position_value = p.get("shares", 0) * price

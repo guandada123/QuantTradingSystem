@@ -39,6 +39,14 @@ import time
 import urllib.request
 from pathlib import Path
 
+# 直接 `python shared/refresh_stock_names.py` 运行时 sys.path[0] 是 shared/，
+# 补上仓库根才能按包路径导入共享模块。
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from shared.stock_symbol import market_prefix  # noqa: E402 — 全仓唯一真源（含 5 开头沪市 ETF）
+
 MAPPING_FILE = Path(__file__).resolve().parent / "astock_code_name.json"
 
 # qt.gtimg.cn 未被 WAF 频控（区别于 ifzq.gtimg.cn，见文件头说明）
@@ -51,19 +59,6 @@ BATCH_SIZE = 100  # 单次请求股票数；5528 只 → 约 56 次请求
 BATCH_SLEEP = 0.35  # 批次间隔(秒)，留足余量避免触发频控
 TIMEOUT = 10
 MAX_ATTEMPTS = 2  # 每个批次最多尝试次数（跨 host 各一次）
-
-
-def market_prefix(code: str) -> str:
-    """6 位代码 → 腾讯市场前缀"""
-    if code.startswith(("60", "68")):
-        return "sh"
-    if code.startswith(("00", "30")):
-        return "sz"
-    if code.startswith(("92", "43", "83", "87")):
-        return "bj"
-    if code.startswith("900"):  # B 股
-        return "sh"
-    return "sz"
 
 
 def fetch_batch(codes: list[str]) -> dict[str, str]:

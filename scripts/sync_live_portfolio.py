@@ -46,6 +46,11 @@ import psycopg2.extras
 
 WORK_DIR = Path(__file__).resolve().parent.parent
 
+if str(WORK_DIR) not in sys.path:
+    sys.path.insert(0, str(WORK_DIR))
+
+from shared.stock_symbol import normalize_ts_code  # noqa: E402 — 全仓唯一真源（含 5 开头沪市 ETF）
+
 LIVE_CANDIDATES = [
     p
     for p in (
@@ -92,14 +97,11 @@ def load_json(path: str) -> dict:
 
 
 def ts_code(code: str) -> str:
-    """6 位代码 → ts_code 后缀（6/5→SH，0/3→SZ，4/8/92→BJ）。"""
-    if code.startswith(("6", "5")):
-        return f"{code}.SH"
-    if code.startswith(("0", "3")):
-        return f"{code}.SZ"
-    if code.startswith(("4", "8", "92")):
-        return f"{code}.BJ"
-    raise ValueError(f"无法识别交易所后缀: {code}")
+    """6 位代码 → ts_code 后缀（.SH/.SZ/.BJ）；走 shared.stock_symbol.normalize_ts_code 唯一真源。"""
+    norm = normalize_ts_code(code, fallback_suffix=None)
+    if "." not in norm:
+        raise ValueError(f"无法识别交易所后缀: {code}")
+    return norm
 
 
 def max_drawdown_from_navs(navs: list[float]) -> float | None:
