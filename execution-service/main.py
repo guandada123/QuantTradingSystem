@@ -110,10 +110,10 @@ async def lifespan(app: FastAPI):
     logger.info(f"交易执行服务就绪 | PID={os.getpid()}")
     logger.info("=" * 50)
 
-    # 发送启动通知
+    # 发送启动通知（2026-12-16：生命周期通知走 INFO，不再用 send_system_error 误报「系统异常」）
     if alert_service:
         try:
-            await alert_service.send_system_error("execution-service", "服务已启动")
+            await alert_service.send_lifecycle_notice("execution-service", "服务已启动")
         except Exception as e:
             logger.error(f"飞书启动通知失败: {e}")
 
@@ -125,10 +125,10 @@ async def lifespan(app: FastAPI):
 
     # 1. 停止接收新请求（由 uvicorn 处理）
 
-    # 2. 发送关闭通知
+    # 2. 发送关闭通知（同上：生命周期通知走 INFO）
     if alert_service:
         try:
-            await alert_service.send_system_error("execution-service", "服务正在关闭")
+            await alert_service.send_lifecycle_notice("execution-service", "服务正在关闭")
         except Exception as e:
             logger.error(f"飞书关闭通知失败: {e}")
 

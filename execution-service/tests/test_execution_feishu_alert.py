@@ -765,3 +765,47 @@ class TestBusinessCodeVerification:
         mock_response.status_code = 200
         mock_response.json.return_value = {"msg": "ok"}
         assert await alert_service.send_daily_summary({"date": "2026-12-16"}) is False
+
+
+class TestSendLifecycleNotice:
+    """服务生命周期通知（2026-12-16，T-INS-c07ce87d8e77）。
+
+    启动/关闭通知此前走 `send_system_error` → 每次重启发「🔥 系统异常」红卡（一天 16 次误报）。
+    修复后用独立 INFO 方法；负控：以下断言在旧 send_system_error 路径上必红（标题含「系统异常」/红色）。
+    """
+
+    @pytest.mark.asyncio
+    async def test_startup_notice_is_info_not_system_error(self, alert_service, mock_httpx):
+        _, mock_client, _ = mock_httpx
+        ok = await alert_service.send_lifecycle_notice("execution-service", "服务已启动")
+        assert ok is True
+
+        card = mock_client.post.call_args.kwargs["json"]
+        title = card["card"]["header"]["title"]["content"]
+        assert "系统异常" not in title
+        assert "服务通知" in title
+        assert "execution-service" in title
+        assert card["card"]["header"]["template"] == "blue"
+        assert "服务已启动" in str(card["card"]["elements"])
+
+    @pytest.mark.asyncio
+    async def test_shutdown_notice_is_lifecycle_too(self, alert_service, mock_httpx):
+        _, mock_client, _ = mock_httpx
+        ok = await alert_service.send_lifecycle_notice("execution-service", "服务正在关闭")
+        assert ok is True
+        card = mock_client.post.call_args.kwargs["json"]
+        assert card["card"]["header"]["template"] == "blue"
+        assert "服务正在关闭" in str(card["card"]["elements"])
+
+    @pytest.mark.asyncio
+    async def test_lifecycle_does_not_consume_system_error_rate_limit(
+        self, alert_service, mock_httpx
+    ):
+        """生命周期通知与系统异常用不同 rate-limit key：通知后 60s 内真异常仍能发出。"""
+        _, mock_client, _ = mock_httpx
+        await alert_service.send_lifecycle_notice("execution-service", "服务已启动")
+        ok = await alert_service.send_system_error("execution-service", "数据库连接超时")
+        assert ok is True
+        card = mock_client.post.call_args.kwargs["json"]
+        assert "系统异常" in card["card"]["header"]["title"]["content"]
+        assert card["card"]["header"]["template"] == "red"

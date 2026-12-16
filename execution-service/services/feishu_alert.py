@@ -242,6 +242,30 @@ class FeishuAlertService:
 
         return await self._send_card(title, AlertLevel.INFO, elements, "daily_summary")
 
+    # ─── 服务生命周期通知 ───────────────────────────────────────────
+
+    async def send_lifecycle_notice(self, service_name: str, message: str) -> bool:
+        """服务启动/关闭通知（INFO 级，不是异常）。
+
+        2026-12-16（T-INS-c07ce87d8e77）：启动/关闭原走 `send_system_error`，每次重启都会
+        发出「🔥 系统异常：execution-service / 错误信息: 服务已启动」红线 CRITICAL 卡，
+        一天 16 次把正常重启误报成故障。生命周期通知只是告知，改用独立 INFO 方法 +
+        独立 rate-limit key（不占用 system_error 的 60s 窗口）。
+        """
+        title = f"🔔 服务通知：{service_name}"
+        elements = [
+            {
+                "tag": "markdown",
+                "content": (
+                    f"**服务**: {service_name}\n"
+                    f"**状态**: {message}\n"
+                    f"**时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                ),
+            }
+        ]
+
+        return await self._send_card(title, AlertLevel.INFO, elements, f"lifecycle:{service_name}")
+
     # ─── 系统异常 ─────────────────────────────────────────────────
 
     async def send_system_error(self, service_name: str, error_msg: str) -> bool:
