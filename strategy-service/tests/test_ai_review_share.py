@@ -8,6 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from services.scheduler.jobs import ai_jobs
 
+# conftest 的 autouse fixture 会把 ai_jobs._review_share_file 替换为 tmp 路径，
+# 这里先保存原始函数供路径解析用例验证真实实现。
+_ORIGINAL_REVIEW_SHARE_FILE = ai_jobs._review_share_file
+
 
 class _DBContext:
     def __enter__(self):
@@ -50,7 +54,7 @@ def _patched_review_env(target):
 
 
 def test_review_share_file_resolves_to_existing_shared_dir():
-    path = ai_jobs._review_share_file()
+    path = _ORIGINAL_REVIEW_SHARE_FILE()
     assert path.name == "qts_ai_review.json"
     assert path.parent.is_dir()
     assert path.parent.name == "shared"
