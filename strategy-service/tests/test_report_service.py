@@ -14,6 +14,23 @@ from unittest.mock import MagicMock, patch
 import pytest
 from services.report_service import DEFAULT_STRATEGIES, ReportService
 
+
+def _report_service_source() -> str:
+    """ReportService 完整源码：门面类 + 拆分后各 mixin 实现。
+
+    拆分重构后方法分布在 services/report_service/ 的各 mixin 中，
+    inspect.getsource(ReportService) 只返回门面类自身；守卫测试须汇总 MRO
+    上所有类的源码，才能继续覆盖全部判定点。
+    """
+    import inspect
+
+    import services.report_service as mod
+
+    return "\n".join(
+        inspect.getsource(cls) for cls in mod.ReportService.__mro__ if cls is not object
+    )
+
+
 # ============================================================
 # 共享测试数据
 # ============================================================
@@ -940,11 +957,7 @@ class TestWfRankScore:
         这是本次修复的核心 —— 4 处判据各自漂移才导致自相矛盾的结论
         （同一条数据既能"通过"又标"过拟合"）。
         """
-        import inspect
-
-        import services.report_service as mod
-
-        src = inspect.getsource(mod.ReportService)
+        src = _report_service_source()
         # 不允许再出现硬编码的旧判据
         assert 'overfit_ratio"] <= 0.2' not in src
         assert 'overfit_ratio", 0) > 0.2' not in src
@@ -956,13 +969,10 @@ class TestWfRankScore:
         用的是 `.get("overfit_ratio", 0) <= 0.2` 写法，直接漏网 ——
         它给 ratio=-59 的策略打满权重。故改为先剥注释再全量扫描。
         """
-        import inspect
         import io
         import tokenize
 
-        import services.report_service as mod
-
-        src = inspect.getsource(mod.ReportService)
+        src = _report_service_source()
         # 用 tokenize 丢掉 COMMENT / STRING，只留真实代码
         code_only = []
         for tok in tokenize.generate_tokens(io.StringIO(src).readline):
@@ -978,13 +988,10 @@ class TestWfRankScore:
 
         wf_passed / wf_label / _rank_score / 飞书卡片 四处。
         """
-        import inspect
         import io
         import tokenize
 
-        import services.report_service as mod
-
-        src = inspect.getsource(mod.ReportService)
+        src = _report_service_source()
         code_only = [
             tok.string
             for tok in tokenize.generate_tokens(io.StringIO(src).readline)
