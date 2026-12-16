@@ -34,6 +34,27 @@ class TestStrategyClientInit:
         client = StrategyClient(base_url="http://localhost:8000/")
         assert client.base_url == "http://localhost:8000"
 
+    def test_init_custom_api_key(self):
+        """api_key 参数生效；空字符串不带头"""
+        from services.strategy_client import StrategyClient
+
+        assert StrategyClient(base_url="http://x", api_key="secret").api_key == "secret"
+        assert StrategyClient(base_url="http://x", api_key="").api_key == ""
+        assert StrategyClient(base_url="http://x", api_key="")._headers().get("X-API-Key") is None
+
+    def test_init_api_key_from_settings(self):
+        """未传 api_key 时从 settings.STRATEGY_SERVICE_API_KEY 读取"""
+        from unittest.mock import patch
+
+        from services.strategy_client import StrategyClient
+
+        with patch("services.strategy_client.settings") as mock_settings:
+            mock_settings.STRATEGY_SERVICE_URL = "http://localhost:18000"
+            mock_settings.STRATEGY_SERVICE_API_KEY = "cfg-key"
+            client = StrategyClient()
+        assert client.api_key == "cfg-key"
+        assert client._headers()["X-API-Key"] == "cfg-key"
+
 
 class TestStrategyClientScanStocks:
     """StrategyClient.scan_stocks() 测试"""
@@ -239,3 +260,46 @@ class TestStrategyClientGetStrategyConfig:
         with patch("httpx.AsyncClient.get", mock_get):
             result = await client.get_strategy_config("nonexistent-strategy")
             assert result == {}
+
+
+class TestStrategyClientRealtimeQuote:
+    """StrategyClient.get_realtime_quote() 测试"""
+
+    @pytest.mark.asyncio
+    async def test_realtime_quote_success_with_api_key(self):
+        from services.strategy_client import StrategyClient
+
+        client = StrategyClient(base_url="http://localhost:18000", api_key="secret")
+        mock_get = AsyncMock()
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json = MagicMock(
+            return_value={"code": 0, "data": {"ts_code": "000001.SH", "close": 3200}}
+        )
+        with patch("httpx.AsyncClient.get", mock_get):
+            data = await client.get_realtime_quote("000001.SH")
+        assert data == {"ts_code": "000001.SH", "close": 3200}
+        assert mock_get.call_args[0][0] == "http://localhost:18000/api/v1/stocks/realtime/000001.SH"
+        assert mock_get.call_args[1]["headers"]["X-API-Key"] == "secret"
+
+    @pytest.mark.asyncio
+    async def test_realtime_quote_business_error_returns_none(self):
+        from services.strategy_client import StrategyClient
+
+        client = StrategyClient(base_url="http://localhost:18000")
+        mock_get = AsyncMock()
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json = MagicMock(return_value={"code": 500, "data": None})
+        with patch("httpx.AsyncClient.get", mock_get):
+            assert await client.get_realtime_quote("000001.SH") is None
+
+    @pytest.mark.asyncio
+    async def test_realtime_quote_non_dict_raises(self):
+        from services.strategy_client import StrategyClient
+
+        client = StrategyClient(base_url="http://localhost:18000")
+        mock_get = AsyncMock()
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json = MagicMock(return_value=["bad"])
+        with patch("httpx.AsyncClient.get", mock_get):
+            with pytest.raises(TypeError):
+                await client.get_realtime_quote("000001.SH")

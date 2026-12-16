@@ -13,7 +13,6 @@ import logging
 from datetime import datetime
 from typing import cast
 
-import httpx
 from api.ws_scheduler import broadcast_task_update
 
 from services.llm_client import LLMClient
@@ -201,23 +200,16 @@ class TaskScheduler:
     # ─── 内部方法 ──────────────────────────────────────────────────────
 
     async def _fetch_market_data(self) -> dict:
-        """从策略服务获取简版市场数据"""
-        try:
-            async with httpx.AsyncClient(timeout=10) as client:
-                indices = []
-                for idx_code in ["000001.SH", "399001.SZ", "399006.SZ"]:
-                    try:
-                        resp = await client.get(
-                            f"{self._strategy_client.base_url}/api/v1/quotes/{idx_code}",
-                        )
-                        if resp.status_code == 200:
-                            indices.append(resp.json())
-                    except Exception:
-                        logger.debug("获取指数 %s 行情失败（非关键）", idx_code)
-                return {"indices": indices, "advance": 0, "decline": 0}
-        except Exception as e:
-            logger.debug("获取市场数据失败: %s", e)
-            return {"indices": [], "advance": 0, "decline": 0}
+        """从策略服务获取简版市场数据（带 X-API-Key 鉴权，端点为 /api/v1/stocks/realtime/{code}）"""
+        indices: list[dict] = []
+        for idx_code in ["000001.SH", "399001.SZ", "399006.SZ"]:
+            try:
+                quote = await self._strategy_client.get_realtime_quote(idx_code)
+                if quote:
+                    indices.append(quote)
+            except Exception as e:
+                logger.warning("获取指数 %s 行情失败（非关键）: %s", idx_code, e)
+        return {"indices": indices, "advance": 0, "decline": 0}
 
     def _update_task(
         self,

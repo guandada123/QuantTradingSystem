@@ -141,6 +141,8 @@ services:
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
       - STRATEGY_SERVICE_URL=http://strategy-service:8000
+      # strategy-service 所有 /api/v1 路由挂 get_current_user；ai-scheduler 服务间调用需带 X-API-Key
+      - STRATEGY_SERVICE_API_KEY=${API_KEYS}
       - EXECUTION_SERVICE_URL=http://execution-service:8001
       - FEISHU_WEBHOOK=${FEISHU_WEBHOOK}
     depends_on:

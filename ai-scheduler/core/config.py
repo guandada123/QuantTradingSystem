@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # 下游服务
     STRATEGY_SERVICE_URL: str = "http://strategy-service:8000"
     EXECUTION_SERVICE_URL: str = "http://execution-service:8001"
+    # 调用 strategy-service 的 X-API-Key（与 strategy-service 的 API_KEYS 同源；空则不带头）
+    STRATEGY_SERVICE_API_KEY: str | None = None
 
     # 飞书告警
     FEISHU_WEBHOOK: str | None = None

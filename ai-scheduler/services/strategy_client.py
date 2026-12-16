@@ -24,9 +24,22 @@ class StrategyClient:
         self,
         base_url: str | None = None,
         timeout: int = 30,
+        api_key: str | None = None,
     ):
         self.base_url = (base_url or settings.STRATEGY_SERVICE_URL).rstrip("/")
         self.timeout = timeout
+        # strategy-service 所有 /api/v1 路由均挂了 get_current_user（X-API-Key 或 JWT），
+        # ai-scheduler 属服务间调用 → 统一带 X-API-Key（与 strategy-service 的 API_KEYS 同源）。
+        self.api_key = api_key if api_key is not None else settings.STRATEGY_SERVICE_API_KEY
+
+    def _headers(self) -> dict[str, str]:
+        headers: dict[str, str] = {
+            **(get_trace_headers() or {}),
+            "Content-Type": "application/json",
+        }
+        if self.api_key:
+            headers["X-API-Key"] = self.api_key
+        return headers
 
     async def scan_stocks(
         self,
@@ -58,16 +71,11 @@ class StrategyClient:
         if ts_codes:
             payload["pool"] = ts_codes
 
-        headers = {
-            **(get_trace_headers() or {}),
-            "Content-Type": "application/json",
-        }
-
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = await client.post(
                 f"{self.base_url}/api/v1/ai/scan",
                 json=payload,
-                headers=headers,
+                headers=self._headers(),
             )
             response.raise_for_status()
             data = response.json()
@@ -80,6 +88,26 @@ class StrategyClient:
             if not isinstance(raw_results, list):
                 raise TypeError("AI 扫描响应 data 不是列表")
             return raw_results
+
+    async def get_realtime_quote(self, ts_code: str) -> dict[str, Any] | None:
+        """获取个股/指数实时行情（GET /api/v1/stocks/realtime/{ts_code}）。
+
+        响应契约：{"code": 0, "data": {...}}；code != 0 或 data 非 dict 返回 None。
+        """
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            response = await client.get(
+                f"{self.base_url}/api/v1/stocks/realtime/{ts_code}",
+                headers=self._headers(),
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, dict):
+                raise TypeError("实时行情响应结构异常")
+            data = payload.get("data")
+            if payload.get("code") != 0 or not isinstance(data, dict):
+                logger.warning("实时行情 %s 返回异常: %s", ts_code, payload)
+                return None
+            return data
 
     async def get_strategy_config(self, strategy_id: str) -> dict[str, Any]:
         """获取策略配置详情
@@ -94,15 +122,10 @@ class StrategyClient:
             httpx.HTTPError: HTTP 调用失败
             ValueError: 策略不存在
         """
-        headers = {
-            **(get_trace_headers() or {}),
-            "Content-Type": "application/json",
-        }
-
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             response = await client.get(
                 f"{self.base_url}/api/v1/strategies/{strategy_id}",
-                headers=headers,
+                headers=self._headers(),
             )
             response.raise_for_status()
             data = response.json()
