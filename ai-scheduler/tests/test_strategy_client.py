@@ -59,9 +59,9 @@ class TestStrategyClientScanStocks:
         with patch("httpx.AsyncClient.post", mock_post):
             result = await client.scan_stocks(limit=50)
             assert result == mock_candidates
-            # 验证请求 URL 和参数
+            # 验证请求 URL 和参数（2026-12-16 修复：实际端点为 /api/v1/ai/scan）
             call_args = mock_post.call_args
-            assert call_args[0][0] == "http://localhost:18000/api/v1/strategies/scan"
+            assert call_args[0][0] == "http://localhost:18000/api/v1/ai/scan"
             assert call_args[1]["json"]["limit"] == 50
 
     @pytest.mark.asyncio
@@ -82,8 +82,8 @@ class TestStrategyClientScanStocks:
                 ts_codes=["600519.SH"],
             )
             call_json = mock_post.call_args[1]["json"]
-            assert call_json["strategy_ids"] == ["ma-cross", "breakout"]
-            assert call_json["ts_codes"] == ["600519.SH"]
+            assert call_json["strategies"] == ["ma-cross", "breakout"]
+            assert call_json["pool"] == ["600519.SH"]
             assert call_json["limit"] == 20
 
     @pytest.mark.asyncio
@@ -100,8 +100,8 @@ class TestStrategyClientScanStocks:
         with patch("httpx.AsyncClient.post", mock_post):
             await client.scan_stocks(limit=100)
             call_json = mock_post.call_args[1]["json"]
-            assert "strategy_ids" not in call_json
-            assert "ts_codes" not in call_json
+            assert "strategies" not in call_json
+            assert "pool" not in call_json
 
     @pytest.mark.asyncio
     async def test_scan_uses_results_fallback(self):
@@ -153,6 +153,47 @@ class TestStrategyClientScanStocks:
 
         with patch("httpx.AsyncClient.post", mock_post):
             with pytest.raises(httpx.HTTPStatusError):
+                await client.scan_stocks()
+
+    @pytest.mark.asyncio
+    async def test_scan_success_false_raises(self):
+        """HTTP 200 但业务 success=false → 抛 RuntimeError（不得当 0 候选成功）"""
+        from services.strategy_client import StrategyClient
+
+        client = StrategyClient(base_url="http://localhost:18000")
+        mock_post = AsyncMock()
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json = MagicMock(
+            return_value={"success": False, "data": [], "message": "扫描暂不可用: boom"}
+        )
+        with patch("httpx.AsyncClient.post", mock_post):
+            with pytest.raises(RuntimeError, match="扫描暂不可用"):
+                await client.scan_stocks()
+
+    @pytest.mark.asyncio
+    async def test_scan_non_list_data_raises(self):
+        """响应 data 不是列表 → 抛 RuntimeError"""
+        from services.strategy_client import StrategyClient
+
+        client = StrategyClient(base_url="http://localhost:18000")
+        mock_post = AsyncMock()
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json = MagicMock(return_value={"success": True, "data": "oops"})
+        with patch("httpx.AsyncClient.post", mock_post):
+            with pytest.raises(TypeError, match="不是列表"):
+                await client.scan_stocks()
+
+    @pytest.mark.asyncio
+    async def test_scan_non_dict_response_raises(self):
+        """响应体不是 dict → 抛 RuntimeError"""
+        from services.strategy_client import StrategyClient
+
+        client = StrategyClient(base_url="http://localhost:18000")
+        mock_post = AsyncMock()
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json = MagicMock(return_value=["not", "dict"])
+        with patch("httpx.AsyncClient.post", mock_post):
+            with pytest.raises(TypeError, match="结构异常"):
                 await client.scan_stocks()
 
 
