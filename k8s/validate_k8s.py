@@ -53,6 +53,10 @@ EXPECTED_HEALTH_PATHS = {
 errors = []
 warnings = []
 
+# 由 k8s/deploy.sh:apply_secrets 在部署时通过 kubectl 创建（--dry-run | kubectl apply），
+# 不作为 YAML 清单入库；校验器静态扫描时需将其视为已提供，避免永久 6 条误报。
+EXTERNAL_SECRET_NAMES = frozenset({"quant-secrets"})
+
 
 def report(level, file_name, doc_index, kind, name, msg):
     entry = {
@@ -303,7 +307,7 @@ def check_config_secret_refs(flat_docs):
                         f"Container '{c_name}' envFrom.configMapRef '{cm_ref}' not found",
                     )
                 sec_ref = env_from.get("secretRef", {}).get("name")
-                if sec_ref and sec_ref not in secret_names:
+                if sec_ref and sec_ref not in secret_names and sec_ref not in EXTERNAL_SECRET_NAMES:
                     report(
                         "ERROR",
                         fp,
@@ -327,7 +331,7 @@ def check_config_secret_refs(flat_docs):
                     f"Volume '{v.get('name', '?')}' configMap name '{cm_vol}' not found",
                 )
             sec_vol = v.get("secret", {}).get("secretName")
-            if sec_vol and sec_vol not in secret_names:
+            if sec_vol and sec_vol not in secret_names and sec_vol not in EXTERNAL_SECRET_NAMES:
                 report(
                     "ERROR",
                     fp,
