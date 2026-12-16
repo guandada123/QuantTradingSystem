@@ -228,6 +228,20 @@ def read_claw_watchlist() -> list:
     return value
 
 
+def normalize_ts_code(code: str) -> str:
+    """规范化 A 股代码为 ts_code（6/9/5→SH，0/2/3→SZ，4/8→BJ；保留已带后缀）。"""
+    code = str(code).strip().upper()
+    if not code or "." in code:
+        return code
+    if code.startswith(("0", "2", "3")):
+        return f"{code}.SZ"
+    if code.startswith(("6", "9", "5")):
+        return f"{code}.SH"
+    if code.startswith(("4", "8")):
+        return f"{code}.BJ"
+    return f"{code}.SH"
+
+
 def build_stock_list(snapshot: dict | None = None) -> list[dict]:
     """构建统一股票列表（持仓 + 观察列表）；可复用同一周期快照。"""
     snapshot = snapshot or read_claw_snapshot()
@@ -239,7 +253,7 @@ def build_stock_list(snapshot: dict | None = None) -> list[dict]:
 
     # 持仓股（优先）
     for code, info in portfolio.get("positions", {}).items():
-        ts_code = f"{code}.SZ" if code.startswith("0") or code.startswith("3") else f"{code}.SH"
+        ts_code = normalize_ts_code(code)
         if ts_code not in seen:
             seen.add(ts_code)
             stocks.append({"ts_code": ts_code, "name": info.get("name", ""), "source": "portfolio"})
@@ -247,7 +261,7 @@ def build_stock_list(snapshot: dict | None = None) -> list[dict]:
     # 观察列表
     for s in watchlist:
         code = s["code"]
-        ts_code = f"{code}.SZ" if code.startswith("0") or code.startswith("3") else f"{code}.SH"
+        ts_code = normalize_ts_code(code)
         if ts_code not in seen:
             seen.add(ts_code)
             stocks.append({"ts_code": ts_code, "name": s.get("name", ""), "source": "watchlist"})
@@ -537,9 +551,7 @@ def main():
             code = code.strip()
             if not code:
                 continue
-            suffix = "SZ" if code.startswith("0") or code.startswith("3") else "SH"
-            if "." not in code:
-                code = f"{code}.{suffix}"
+            code = normalize_ts_code(code)
             stocks.append({"ts_code": code, "name": code, "source": "manual"})
         logger.info("手动指定 %d 只股票", len(stocks))
     else:
