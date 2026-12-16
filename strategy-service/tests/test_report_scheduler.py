@@ -164,7 +164,7 @@ class TestJobDailySignalSummary:
         mock_settings = MagicMock(FEISHU_WEBHOOK="https://webhook.example.com")
 
         with (
-            patch("services.report_scheduler.get_db_session") as mock_get_db,
+            patch("services.report_scheduler.signal_summary.get_db_session") as mock_get_db,
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
         ):
@@ -191,7 +191,7 @@ class TestJobDailySignalSummary:
         mock_settings = MagicMock(FEISHU_WEBHOOK="https://webhook.example.com")
 
         with (
-            patch("services.report_scheduler.get_db_session") as mock_get_db,
+            patch("services.report_scheduler.signal_summary.get_db_session") as mock_get_db,
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
         ):
@@ -218,7 +218,7 @@ class TestJobDailySignalSummary:
         mock_settings = MagicMock(FEISHU_WEBHOOK="https://webhook.example.com")
 
         with (
-            patch("services.report_scheduler.get_db_session") as mock_get_db,
+            patch("services.report_scheduler.signal_summary.get_db_session") as mock_get_db,
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
         ):
@@ -244,7 +244,7 @@ class TestJobDailySignalSummary:
         mock_settings = MagicMock(FEISHU_WEBHOOK="https://webhook.example.com")
 
         with (
-            patch("services.report_scheduler.get_db_session") as mock_get_db,
+            patch("services.report_scheduler.signal_summary.get_db_session") as mock_get_db,
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
         ):
@@ -258,7 +258,7 @@ class TestJobDailySignalSummary:
     @pytest.mark.asyncio
     async def test_top_level_exception(self):
         """最外层异常 → error 日志不抛出"""
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.signal_summary.get_db_session") as mock_get_db:
             mock_get_db.side_effect = RuntimeError("DB连接失败")
             from services.report_scheduler import _job_daily_signal_summary
 
@@ -294,7 +294,7 @@ class TestJobDailyReport:
             patch("services.report_service.report_service", mock_report_service),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings") as mock_settings,
-            patch("services.report_scheduler._save_report_to_db", return_value=True),
+            patch("services.report_scheduler.report_jobs._save_report_to_db", return_value=True),
         ):
             mock_settings.FEISHU_WEBHOOK = "https://webhook.example.com"
 
@@ -318,7 +318,7 @@ class TestJobDailyReport:
             patch("services.report_service.report_service", mock_report_service),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings") as mock_settings,
-            patch("services.report_scheduler._save_report_to_db", return_value=True),
+            patch("services.report_scheduler.report_jobs._save_report_to_db", return_value=True),
         ):
             mock_settings.FEISHU_WEBHOOK = "https://webhook.example.com"
 
@@ -339,7 +339,7 @@ class TestJobDailyReport:
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings") as mock_settings,
             patch(
-                "services.report_scheduler._save_report_to_db",
+                "services.report_scheduler.report_jobs._save_report_to_db",
                 side_effect=RuntimeError("DB错误"),
             ),
         ):
@@ -369,7 +369,7 @@ class TestJobDailyReport:
         with (
             patch("services.report_service.report_service", mock_report_service),
             patch("core.config.settings", MagicMock(spec=[])),
-            patch("services.report_scheduler._save_report_to_db", return_value=True),
+            patch("services.report_scheduler.report_jobs._save_report_to_db", return_value=True),
         ):
             from services.report_scheduler import _job_daily_report
 
@@ -405,7 +405,7 @@ class TestJobWeeklyReport:
             patch("services.report_service.report_service", mock_report_service),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings") as mock_settings,
-            patch("services.report_scheduler._save_report_to_db", return_value=True),
+            patch("services.report_scheduler.report_jobs._save_report_to_db", return_value=True),
         ):
             mock_settings.FEISHU_WEBHOOK = "https://webhook.example.com"
 
@@ -457,7 +457,7 @@ class TestJobMonthlyReport:
             patch("services.report_service.report_service", mock_report_service),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings") as mock_settings,
-            patch("services.report_scheduler._save_report_to_db", return_value=True),
+            patch("services.report_scheduler.report_jobs._save_report_to_db", return_value=True),
         ):
             mock_settings.FEISHU_WEBHOOK = "https://webhook.example.com"
 
@@ -515,7 +515,10 @@ class TestJobStockInsightMainboard:
             patch("services.stock_insight_engine.StockInsightEngine", return_value=mock_engine),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
-            patch("services.report_scheduler._save_scan_result_to_db", return_value=True),
+            patch(
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
+                return_value=True,
+            ),
         ):
             from services.report_scheduler import _job_stock_insight_mainboard
 
@@ -538,7 +541,10 @@ class TestJobStockInsightMainboard:
             patch("services.data_service.DataService"),
             patch("services.stock_insight_engine.StockInsightEngine", return_value=mock_engine),
             patch("core.config.settings", mock_settings),
-            patch("services.report_scheduler._save_scan_result_to_db", return_value=True),
+            patch(
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
+                return_value=True,
+            ),
         ):
             from services.report_scheduler import _job_stock_insight_mainboard
 
@@ -565,7 +571,10 @@ class TestJobStockInsightMainboard:
             patch("services.stock_insight_engine.StockInsightEngine", return_value=mock_engine),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
-            patch("services.report_scheduler._save_scan_result_to_db", return_value=True),
+            patch(
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
+                return_value=True,
+            ),
         ):
             from services.report_scheduler import _job_stock_insight_mainboard
 
@@ -590,7 +599,7 @@ class TestJobStockInsightMainboard:
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
             patch(
-                "services.report_scheduler._save_scan_result_to_db",
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
                 side_effect=RuntimeError("DB错误"),
             ),
         ):
@@ -675,7 +684,10 @@ class TestJobStockInsightRational:
             patch("services.stock_insight_engine.StockInsightEngine", return_value=mock_engine),
             patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
             patch("core.config.settings", mock_settings),
-            patch("services.report_scheduler._save_scan_result_to_db", return_value=True),
+            patch(
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
+                return_value=True,
+            ),
         ):
             from services.report_scheduler import _job_stock_insight_rational
 
@@ -703,7 +715,10 @@ class TestJobStockInsightRational:
             patch("services.data_service.DataService"),
             patch("services.stock_insight_engine.StockInsightEngine", return_value=mock_engine),
             patch("core.config.settings", mock_settings),
-            patch("services.report_scheduler._save_scan_result_to_db", return_value=True),
+            patch(
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
+                return_value=True,
+            ),
         ):
             from services.report_scheduler import _job_stock_insight_rational
 
@@ -723,7 +738,10 @@ class TestJobStockInsightRational:
             patch("services.data_service.DataService"),
             patch("services.stock_insight_engine.StockInsightEngine", return_value=mock_engine),
             patch("core.config.settings", mock_settings),
-            patch("services.report_scheduler._save_scan_result_to_db", return_value=True),
+            patch(
+                "services.report_scheduler.stock_insight_jobs._save_scan_result_to_db",
+                return_value=True,
+            ),
         ):
             from services.report_scheduler import _job_stock_insight_rational
 
@@ -765,7 +783,7 @@ class TestSaveScanResultToDb:
         """正常存储返回 True"""
         mock_session = MagicMock()
 
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.return_value.__enter__.return_value = mock_session
             from services.report_scheduler import _save_scan_result_to_db
 
@@ -776,7 +794,7 @@ class TestSaveScanResultToDb:
         """空结果列表也正常存储"""
         mock_session = MagicMock()
 
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.return_value.__enter__.return_value = mock_session
             from services.report_scheduler import _save_scan_result_to_db
 
@@ -785,7 +803,7 @@ class TestSaveScanResultToDb:
 
     def test_db_exception_returns_false(self):
         """DB 异常 → 返回 False"""
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.side_effect = RuntimeError("DB 连接失败")
             from services.report_scheduler import _save_scan_result_to_db
 
@@ -816,7 +834,7 @@ class TestSaveReportToDb:
         """正常存储返回 True"""
         mock_session = MagicMock()
 
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.return_value.__enter__.return_value = mock_session
             from services.report_scheduler import _save_report_to_db
 
@@ -832,7 +850,7 @@ class TestSaveReportToDb:
         report_no_date = dict(self.SAMPLE_REPORT)
         del report_no_date["report_date"]
 
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.return_value.__enter__.return_value = mock_session
             from services.report_scheduler import _save_report_to_db
 
@@ -841,7 +859,7 @@ class TestSaveReportToDb:
 
     def test_db_exception_returns_false(self):
         """DB 异常 → 返回 False"""
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.side_effect = RuntimeError("DB 连接失败")
             from services.report_scheduler import _save_report_to_db
 
@@ -859,7 +877,7 @@ class TestSaveReportToDb:
         monthly["report_date"] = "2026-09"
 
         mock_session = MagicMock()
-        with patch("services.report_scheduler.get_db_session") as mock_get_db:
+        with patch("services.report_scheduler.persistence.get_db_session") as mock_get_db:
             mock_get_db.return_value.__enter__.return_value = mock_session
             assert _save_report_to_db(monthly) is True
 
