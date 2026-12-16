@@ -1,112 +1,22 @@
-"""
-订单管理器 (Facade) — 订单创建、执行、状态追踪、成交记录
-验证逻辑 → services/order_validator.py
-查询/摘要 → services/order_admin.py
-数据模型 → services/models.py
-STOP条件单 → services/order_stop.py
-"""
+"""OrderManager 执行 mixin：订单拒绝、买卖执行与主执行流程。"""
 
 import logging
 import uuid
 from datetime import datetime
 from typing import Any
 
-from core.config import settings
-from core.constants import DEFAULT_ACCOUNT_ID
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 
-from . import order_validator
-from .alert_utils import fire_alert
-from .models import Order, OrderDirection, OrderStatus, OrderType  # noqa: F401 - re-export
-from .order_admin import OrderAdmin, calculate_trade_cost
-from .order_stop import StopOrderProcessor
-from .position_manager import PositionManager
+from ..alert_utils import fire_alert
+from ..order_admin import calculate_trade_cost
+from ..position_manager import PositionManager
+from .contracts import _OrderManagerContract
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("services.order_manager")
 
 
-class OrderManager:
-    """订单管理器"""
-
-    def __init__(
-        self,
-        db: Session,
-        commission_rate: float = 0.0003,
-        tax_rate: float = 0.001,
-        account_id: str = DEFAULT_ACCOUNT_ID,
-    ):
-        self.db = db
-        self.commission_rate = commission_rate  # 佣金率（万3）
-        self.tax_rate = tax_rate  # 印花税率（千1，仅卖出）
-        self.account_id = account_id
-        self.admin = OrderAdmin(db, account_id)  # 查询/摘要委托
-
-    def create_order(
-        self,
-        ts_code: str,
-        direction: str,
-        order_type: str = "LIMIT",
-        price: float | None = None,
-        quantity: int = 100,
-        strategy_name: str | None = None,
-        trigger_price: float | None = None,
-        source: str = "AUTO",
-    ) -> Order:
-        """创建订单并持久化到DB — 含输入验证"""
-        # 验证输入（委托给 order_validator）
-        validation_error = order_validator.validate_order_input(
-            ts_code, direction, order_type, price, quantity, trigger_price
-        )
-        if validation_error:
-            raise ValueError(validation_error)
-
-        # 交易时间检查
-        if not settings.ALLOW_OFF_HOURS_TRADING:
-            trading_error = order_validator.check_trading_hours()
-            if trading_error:
-                raise ValueError(trading_error)
-
-        order = Order(
-            ts_code=ts_code,
-            direction=OrderDirection(direction),
-            order_type=OrderType(order_type),
-            quantity=quantity,
-            price=price,
-            trigger_price=trigger_price,
-        )
-        order.strategy_name = strategy_name
-
-        # 写入数据库
-        amount = (price or 0) * quantity
-        self.db.execute(
-            text("""
-            INSERT INTO orders (account_id, order_id, ts_code, direction, order_type, price, quantity, amount,
-                               status, filled_price, filled_quantity, filled_amount,
-                               commission, tax, order_source, strategy_name, trigger_price, created_at, updated_at)
-            VALUES (:aid, :order_id, :ts_code, :direction, :order_type, :price, :quantity, :amount,
-                    :status, 0, 0, 0, 0, 0, :order_source, :strategy_name, :trigger_price, :created_at, :updated_at)
-        """),
-            {
-                "aid": self.account_id,
-                "order_id": order.order_id,
-                "ts_code": ts_code,
-                "direction": direction,
-                "order_type": order_type,
-                "price": price,
-                "quantity": quantity,
-                "amount": amount,
-                "status": order.status.value,
-                "order_source": source,
-                "strategy_name": strategy_name,
-                "trigger_price": trigger_price,
-                "created_at": order.created_at,
-                "updated_at": order.updated_at,
-            },
-        )
-        self.db.commit()
-        logger.info(f"创建订单：{order.order_id} {direction} {ts_code} {quantity}股 @{price}")
-        return order
+class _ExecutionMixin(_OrderManagerContract):
+    """订单拒绝、买卖执行与主执行流程"""
 
     # ─────────────────── 订单拒绝 ───────────────────
     def _reject_order(
@@ -349,80 +259,3 @@ class OrderManager:
             if direction == "SELL"
             else trade_amount + commission,
         }
-
-    def cancel_order(self, order_id: str) -> bool:
-        """撤销订单"""
-        row = (
-            self.db.execute(
-                text("SELECT status FROM orders WHERE order_id = :oid AND account_id = :aid"),
-                {"oid": order_id, "aid": self.account_id},
-            )
-            .mappings()
-            .fetchone()
-        )
-
-        if not row:
-            return False
-
-        if row["status"] in ("PENDING", "SUBMITTED"):
-            self.db.execute(
-                text("""
-                UPDATE orders SET status = 'CANCELLED', updated_at = CURRENT_TIMESTAMP
-                WHERE order_id = :oid AND account_id = :aid
-            """),
-                {"oid": order_id, "aid": self.account_id},
-            )
-            self.db.commit()
-            logger.info(f"撤销订单：{order_id}")
-            return True
-        return False
-
-    # ==================== 查询/摘要 — 委托给 OrderAdmin ====================
-
-    def get_order(self, order_id: str) -> dict[str, Any] | None:
-        """从DB查询单个订单 — 委托 order_admin"""
-        return self.admin.get_order(order_id)
-
-    def list_orders(self, status: str | None = None, limit: int = 20) -> list[dict[str, Any]]:
-        """从DB查询订单列表 — 委托 order_admin"""
-        return self.admin.list_orders(status, limit)
-
-    def get_daily_summary(self) -> dict[str, Any]:
-        """获取当日交易摘要 — 委托 order_admin"""
-        return self.admin.get_daily_summary()
-
-    async def send_daily_summary(self):
-        """发送每日摘要到飞书 — 委托 order_admin"""
-        await self.admin.send_daily_summary()
-
-    def _update_order_status(self, order_id: str, status: str, error_message: str | None = None):
-        """内部方法：更新订单状态"""
-        params = {"status": status, "oid": order_id, "aid": self.account_id}
-        sql = "UPDATE orders SET status = :status, updated_at = CURRENT_TIMESTAMP"
-        if error_message:
-            sql += ", error_message = :err"
-            params["err"] = error_message
-        sql += " WHERE order_id = :oid AND account_id = :aid"
-        self.db.execute(text(sql), params)
-        self.db.commit()
-
-    # ─────────────────── STOP 条件单 — 委托 StopOrderProcessor ───────────
-
-    @property
-    def _stop_processor(self) -> StopOrderProcessor:
-        """惰性初始化 STOP 处理器"""
-        if not hasattr(self, "__stop_proc"):
-            self.__stop_proc = StopOrderProcessor(
-                db=self.db,
-                account_id=self.account_id,
-                execute_order_fn=self.execute_order,
-            )
-        return self.__stop_proc
-
-    def check_stop_orders(self, price_map: dict[str, float]) -> list[dict[str, Any]]:
-        """委托 StopOrderProcessor 扫描 STOP 条件单"""
-        return self._stop_processor.check_stop_orders(price_map)
-
-    def cancel_expired_orders(self) -> int:
-        """委托 StopOrderProcessor 取消过期订单"""
-        return self._stop_processor.cancel_expired_orders()
