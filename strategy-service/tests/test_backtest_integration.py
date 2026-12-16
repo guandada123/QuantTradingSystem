@@ -146,8 +146,8 @@ class TestBacktestIntegration:
     #  POST /run — DB 持久化
     # ----------------------------------------------------------
 
-    @patch("api.backtest_v2._persistence.save", return_value=None)
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run._persistence.save", return_value=None)
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_persistence_graceful_degrade(self, mock_engine_cls, mock_save):
         """DB 不可用时，回测仍成功但 data 中无 backtest_id"""
         mock_engine_cls.fetch_kline_tencent.return_value = _MOCK_KLINE
@@ -166,8 +166,8 @@ class TestBacktestIntegration:
         assert "backtest_id" not in data["data"]
         assert data["data"]["metrics"]["total_return"] == 0.156
 
-    @patch("api.backtest_v2._persistence.save", return_value=_MOCK_BT_ID)
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run._persistence.save", return_value=_MOCK_BT_ID)
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_run_persists_and_returns_backtest_id(self, mock_engine_cls, mock_save):
         """POST /run → 持久化成功 → backtest_id 出现在 response"""
         mock_engine_cls.fetch_kline_tencent.return_value = _MOCK_KLINE
@@ -198,8 +198,8 @@ class TestBacktestIntegration:
     # ----------------------------------------------------------
 
     @patch("repositories.backtest_repo.get_backtest_result_with_details")
-    @patch("api.backtest_v2._persistence.save")
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run._persistence.save")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_get_detail_returns_persisted_data(
         self,
         mock_engine_cls,
@@ -307,7 +307,7 @@ class TestBacktestIntegration:
     #  GET /{backtest_id} — DB 降级
     # ----------------------------------------------------------
 
-    @patch("api.backtest_v2.get_db_session", side_effect=Exception("DB断连"))
+    @patch("api.backtest_v2.routes_run.get_db_session", side_effect=Exception("DB断连"))
     def test_get_detail_graceful_degrade_on_db_error(self, mock_db_session):
         """GET /{id} → DB 异常 → success=False + 通用错误提示
         （通过 patch get_db_session 而非 repo 函数，避免 CI 上局部 import 的 mock 失效问题）

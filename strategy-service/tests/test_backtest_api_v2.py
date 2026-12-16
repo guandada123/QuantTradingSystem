@@ -98,7 +98,7 @@ def _make_mock_result(**overrides) -> MagicMock:
 class TestRunBacktest:
     """单策略回测"""
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_single_strategy_default(self, mock_engine_cls):
         """默认参数单策略回测 → 200 + 完整 data 结构"""
         instance = mock_engine_cls.return_value
@@ -125,7 +125,7 @@ class TestRunBacktest:
         assert len(result["trades"]) == 0
         assert result["data_source"] == "tencent"
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_single_strategy_ma_cross(self, mock_engine_cls):
         """指定 ma-cross 策略"""
         instance = mock_engine_cls.return_value
@@ -144,7 +144,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["data"]["strategy"] == "ma-cross"
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_single_strategy_breakout(self, mock_engine_cls):
         """指定 breakout 策略"""
         instance = mock_engine_cls.return_value
@@ -163,7 +163,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["data"]["strategy"] == "breakout"
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_multi_strategy(self, mock_engine_cls):
         """多策略回测 → 返回 comparison"""
         instance = mock_engine_cls.return_value
@@ -190,7 +190,7 @@ class TestRunBacktest:
         assert "comparison" in data
         assert len(data["comparison"]) == 2
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_custom_params(self, mock_engine_cls):
         """自定义资金和费率参数"""
         instance = mock_engine_cls.return_value
@@ -217,7 +217,7 @@ class TestRunBacktest:
         assert config.slippage == 0.002
         assert config.commission_rate == 0.0005
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_uses_cash_fallback(self, mock_engine_cls):
         """兼容 'cash' 字段作为资金参数"""
         instance = mock_engine_cls.return_value
@@ -257,7 +257,7 @@ class TestRunBacktest:
         assert resp.json()["success"] is False
         assert "日期" in resp.json()["error"]
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_no_strategies_fallback_to_default(self, mock_engine_cls):
         """无 strategy 字段时自动 fallback 到 ma-cross"""
         instance = mock_engine_cls.return_value
@@ -275,7 +275,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["data"]["strategy"] == "ma-cross"
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_empty_strategies_fallback(self, mock_engine_cls):
         """strategies 为空列表时 fallback 到 strategy 字段"""
         instance = mock_engine_cls.return_value
@@ -305,7 +305,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["success"] is False
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_engine_execution_failure(self, mock_engine_cls):
         """引擎内部异常 → success=False"""
         instance = mock_engine_cls.return_value
@@ -338,7 +338,7 @@ class TestRunBacktest:
         assert resp.json()["success"] is False
         assert "日期" in resp.json()["error"]
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_data_source_fallback_to_eastmoney(self, mock_engine_cls):
         """腾讯数据为空 → 自动降级到东财"""
         instance = mock_engine_cls.return_value
@@ -357,7 +357,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["success"] is True
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_normalize_skips_empty_trade_date(self, mock_engine_cls):
         """K线数据中 trade_date 为空 → _normalize 跳过该行"""
         instance = mock_engine_cls.return_value
@@ -393,7 +393,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["success"] is True
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_backtest_without_equity_curve(self, mock_engine_cls):
         """equity_curve 为空时走 else 分支计算 final_value"""
         instance = mock_engine_cls.return_value
@@ -411,7 +411,7 @@ class TestRunBacktest:
         assert resp.status_code == 200
         assert resp.json()["success"] is True
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_trades_conversion(self, mock_engine_cls):
         """回测结果包含交易记录 → 正确转换为前端格式"""
         instance = mock_engine_cls.return_value
@@ -569,7 +569,7 @@ class TestWalkForward:
         "overfit_ratio": 0.72,
     }
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_success(self, mock_engine_cls):
         """基本 Walk-Forward 分析"""
         instance = mock_engine_cls.return_value
@@ -603,7 +603,7 @@ class TestWalkForward:
         assert w0["test_sharpe"] == 0.95
         assert w0["best_params"] == {"ma_fast": 10, "ma_slow": 30}
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_custom_params(self, mock_engine_cls):
         """带自定义窗口参数"""
         instance = mock_engine_cls.return_value
@@ -630,7 +630,7 @@ class TestWalkForward:
         assert call_kwargs["test_days"] == 42
         assert call_kwargs["step_days"] == 42
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_error_response(self, mock_engine_cls):
         """引擎返回 error → success=False"""
         instance = mock_engine_cls.return_value
@@ -694,7 +694,7 @@ class TestWalkForward:
         assert resp.json()["success"] is False
         assert "日期" in resp.json()["error"]
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_generic_exception(self, mock_engine_cls):
         """引擎异常（非超时）→ 通用错误提示"""
         instance = mock_engine_cls.return_value
@@ -723,8 +723,8 @@ class TestWalkForward:
 class TestAsyncTimeout:
     """超时保护 — 同步调用被 run_in_executor + wait_for 安全包装"""
 
-    @patch("api.backtest_v2.fetch_kline_tencent")
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_run.fetch_kline_tencent")
+    @patch("api.backtest_v2.routes_run.EnhancedBacktestEngine")
     def test_fetch_timeout_propagates_as_error(self, mock_engine_cls, mock_fetch):
         """数据获取超时 → 被 try/except 捕获，返回 success=False"""
         mock_fetch.side_effect = TimeoutError("模拟超时")
@@ -741,7 +741,7 @@ class TestAsyncTimeout:
         assert resp.status_code == 200
         assert resp.json()["success"] is False
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_timeout_detection(self, mock_engine_cls):
         """Walk-Forward 超时 → 明确提示超时信息"""
         instance = mock_engine_cls.return_value
@@ -808,7 +808,7 @@ class TestParamGrids:
         assert data["success"] is False
         assert "未知策略" in data["error"]
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_with_custom_param_grid(self, mock_engine_cls):
         """Walk-Forward 传入自定义参数网格"""
         mock_result = {
@@ -853,7 +853,7 @@ class TestParamGrids:
         call_kwargs = instance.walk_forward.call_args.kwargs
         assert call_kwargs["param_grid"] == custom_grid
 
-    @patch("api.backtest_v2.EnhancedBacktestEngine")
+    @patch("api.backtest_v2.routes_walk_forward.EnhancedBacktestEngine")
     def test_walk_forward_without_param_grid_uses_default(self, mock_engine_cls):
         """不传 param_grid → walk_forward 得到 None（引擎内部用默认）"""
         mock_result = {
