@@ -232,14 +232,14 @@ class TestFundamentalCache:
         """
         import shared.quote_provider.tushare as tushare_mod
 
-        monkeypatch.setattr(tushare_mod, "FUNDAMENTAL_CACHE_MAX", 4)
-        tushare_mod._FUNDAMENTAL_CACHE.clear()
+        monkeypatch.setattr(tushare_mod.cache, "FUNDAMENTAL_CACHE_MAX", 4)
+        tushare_mod.cache._FUNDAMENTAL_CACHE.clear()
 
         for i in range(8):
-            tushare_mod._evict_if_full()  # 与写入路径一致：先淘汰再写
-            tushare_mod._FUNDAMENTAL_CACHE[f"k{i}"] = (0.0, {})
+            tushare_mod.cache._evict_if_full()  # 与写入路径一致：先淘汰再写
+            tushare_mod.cache._FUNDAMENTAL_CACHE[f"k{i}"] = (0.0, {})
 
-        cache = tushare_mod._FUNDAMENTAL_CACHE
+        cache = tushare_mod.cache._FUNDAMENTAL_CACHE
         assert len(cache) == 4, f"应稳定在容量上限，实际 {len(cache)}"
         assert "k7" in cache, "最后写入的必须保留"
         assert "k0" not in cache, "最早的应被淘汰"
@@ -255,7 +255,7 @@ class TestFundamentalCache:
             def now(tz=None):
                 return dt_mod.datetime(2026, 10, 23, 15, 30, tzinfo=tz)
 
-        monkeypatch.setattr(tushare_mod, "datetime", _FakeDT)
+        monkeypatch.setattr(tushare_mod.cache, "datetime", _FakeDT)
         assert tushare_mod._fundamental_cache_ttl() == 300
 
     def test_ttl_normal_outside_window(self, monkeypatch):
@@ -268,7 +268,7 @@ class TestFundamentalCache:
             def now(tz=None):
                 return dt_mod.datetime(2026, 10, 23, 10, 0, tzinfo=tz)
 
-        monkeypatch.setattr(tushare_mod, "datetime", _FakeDT)
+        monkeypatch.setattr(tushare_mod.cache, "datetime", _FakeDT)
         assert tushare_mod._fundamental_cache_ttl() == 3600
 
     def test_cn_tz_falls_back_when_tzdata_missing(self, monkeypatch):
@@ -285,7 +285,7 @@ class TestFundamentalCache:
         def _boom(_name):
             raise KeyError("no tzdata")
 
-        monkeypatch.setattr(tushare_mod, "ZoneInfo", _boom)
+        monkeypatch.setattr(tushare_mod.cache, "ZoneInfo", _boom)
         tz = tushare_mod._resolve_cn_tz()
         assert tz.utcoffset(dt_mod.datetime(2026, 10, 23, 12, 0)) == dt_mod.timedelta(hours=8), (
             f"兜底时区偏移应为 +08:00，实得 {tz}"
@@ -312,7 +312,7 @@ class TestFundamentalCache:
             def now(tz=None):
                 return fixed_utc.astimezone(tz) if tz else fixed_utc.replace(tzinfo=None)
 
-        monkeypatch.setattr(tushare_mod, "datetime", _FakeDT)
+        monkeypatch.setattr(tushare_mod.cache, "datetime", _FakeDT)
         assert tushare_mod._market_hour() == 15, "交易所小时应为北京时间（UTC+8）"
         assert tushare_mod._fundamental_cache_ttl() == 300, "北京 15:30 必须在刷新窗口内"
 
@@ -329,7 +329,7 @@ class TestFundamentalCache:
         attach(provider, fake)
 
         provider.get_fundamental("600519.SH")
-        monkeypatch.setattr(tushare_module, "_fundamental_cache_ttl", lambda: 0)
+        monkeypatch.setattr(tushare_module.provider, "_fundamental_cache_ttl", lambda: 0)
         refreshed = provider.get_fundamental("600519.SH")
 
         assert refreshed["pe_ttm"] == 99.0
