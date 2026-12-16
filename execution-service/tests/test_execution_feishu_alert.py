@@ -726,3 +726,42 @@ class TestInternalMethods:
         """初始状态_last_sent为空"""
         svc = FeishuAlertService(webhook_url="https://example.com")
         assert svc._last_sent == {}
+
+
+# ============================================================
+# 2026-12-16 审计修复：业务 code 校验 fail-closed
+# ============================================================
+
+
+class TestBusinessCodeVerification:
+    """HTTP 200 但业务失败/缺 code 不得当成功；兼容 legacy StatusCode"""
+
+    @pytest.mark.asyncio
+    async def test_missing_code_with_error_status_code_returns_false(
+        self, alert_service, mock_httpx
+    ):
+        MockAC, mock_client, mock_response = mock_httpx
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"StatusCode": 19001, "StatusMessage": "error"}
+        assert await alert_service.send_daily_summary({"date": "2026-12-16"}) is False
+
+    @pytest.mark.asyncio
+    async def test_legacy_status_code_zero_returns_true(self, alert_service, mock_httpx):
+        MockAC, mock_client, mock_response = mock_httpx
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"StatusCode": 0, "StatusMessage": "success"}
+        assert await alert_service.send_daily_summary({"date": "2026-12-16"}) is True
+
+    @pytest.mark.asyncio
+    async def test_business_error_code_returns_false(self, alert_service, mock_httpx):
+        MockAC, mock_client, mock_response = mock_httpx
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"code": 19024, "msg": "Key Words Not Found"}
+        assert await alert_service.send_daily_summary({"date": "2026-12-16"}) is False
+
+    @pytest.mark.asyncio
+    async def test_missing_code_field_fails_closed(self, alert_service, mock_httpx):
+        MockAC, mock_client, mock_response = mock_httpx
+        mock_response.status_code = 200
+        mock_response.json.return_value = {"msg": "ok"}
+        assert await alert_service.send_daily_summary({"date": "2026-12-16"}) is False
