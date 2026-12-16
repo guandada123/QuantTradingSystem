@@ -59,7 +59,7 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 |---|---|---|---:|---|---|
 | 12-14 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致；陈旧标记见下文 | 双路主路命中 |
 | 12-15 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:06 启动、13:10:09 退出码 0；双端 952 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at） | 上午双路主路命中；09:42:07 启动、09:42:09 退出码 0；双端 953 B 逐字节一致 |
-| 12-16 | | | | | |
+| 12-16 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | | 上午双路主路命中；09:42:07 启动、09:42:09 退出码 0；双端 953 B 逐字节一致 |
 | 12-17 | | | | | |
 | 12-18 | | | | | |
 | 12-21 | | | | | |
