@@ -125,7 +125,7 @@ async def _job_daily_signal_summary():
 
             alert = get_alert_service(settings.FEISHU_WEBHOOK)
             if alert and alert.enabled:
-                await alert.send_alert(
+                pushed = await alert.send_alert(
                     alert_type=AlertType.SIGNAL,
                     level=AlertLevel.INFO,
                     title=f"每日信号汇总 ({today})",
@@ -136,7 +136,10 @@ async def _job_daily_signal_summary():
                         "高置信度": str(high_conf_count),
                     },
                 )
-                logger.info("[ReportScheduler] 每日信号汇总已推送飞书")
+                if pushed:
+                    logger.info("[ReportScheduler] 每日信号汇总已推送飞书")
+                else:
+                    logger.warning("[ReportScheduler] 每日信号汇总飞书推送未成功")
         except Exception as push_e:
             logger.warning(f"[ReportScheduler] 信号汇总飞书推送失败(非致命): {push_e}")
 
