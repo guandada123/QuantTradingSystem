@@ -63,9 +63,9 @@ async def lifespan(app: FastAPI):
     # 初始化数据库连接
     db_session = None
     try:
-        from models.database import get_db_session
+        from models.database import get_db
 
-        db_session = get_db_session()
+        db_session = get_db()
         db_session.execute(text("SELECT 1"))
         logger.info("数据库连接验证通过")
     except Exception as e:
