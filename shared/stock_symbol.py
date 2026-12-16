@@ -41,7 +41,20 @@ def market_prefix(code: str) -> str:
     raw = str(code or "").strip().lower()
     if not raw:
         return ""
-    if len(raw) == 8 and raw[:2] in ("sh", "sz", "bj"):
+    if len(raw) > 2 and raw[:2] in ("sh", "sz", "bj"):
         return raw[:2]
     suffix = normalize_ts_code(raw).rsplit(".", 1)[-1].upper()
     return _SUFFIX_TO_MARKET_PREFIX.get(suffix, "sh")
+
+
+def tencent_symbol(code: str) -> str:
+    """规范为腾讯行情符号（如 920002.BJ → bj920002、600519 → sh600519）。"""
+    value = str(code or "").strip()
+    if not value:
+        return ""
+    upper = value.upper()
+    if upper[:2] in ("SH", "SZ", "BJ") and len(upper) > 2:
+        base = value[2:].split(".", 1)[0]
+    else:
+        base = value.split(".", 1)[0]
+    return f"{market_prefix(value)}{base}"

@@ -40,6 +40,9 @@ class TestSymbolMapping:
             ("600519.SH", "sh600519"),
             ("000001.SZ", "sz000001"),
             ("430047.BJ", "bj430047"),
+            ("600519", "sh600519"),
+            ("000001", "sz000001"),
+            ("920002", "bj920002"),
         ],
     )
     def test_market_prefix(self, ts_code, expected):

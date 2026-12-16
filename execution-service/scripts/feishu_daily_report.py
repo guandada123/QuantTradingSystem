@@ -33,7 +33,7 @@ from services.advanced_risk_rules import (
 )
 
 from shared.risk_config import RiskConfig
-from shared.stock_symbol import market_prefix
+from shared.stock_symbol import tencent_symbol
 
 # ─── 路径配置 ───
 WORK_DIR = Path(os.path.dirname(os.path.dirname(__file__)))
@@ -360,9 +360,9 @@ async def main():
         print("  [WARN] 实盘总资产缺失（summary/live.total_assets）→ R7 仓位上限检查将被跳过")
     for h in live_holdings:
         holding = create_portfolio_holding_from_dict(h)
-        # 2026-12-16（disc-20261204-01）：市场前缀走 shared.stock_symbol.market_prefix 唯一真源
-        # （含 5 开头沪市 ETF —— 588170 曾因此前二元前缀被误判 sz、ATR/target 全缺失）
-        symbol = f"{market_prefix(h['code'])}{h['code']}"
+        # 2026-12-16：统一走 shared.stock_symbol.tencent_symbol（市场前缀含 5 开头沪市 ETF、
+        # 深市 15/16/18 与北交所 bj，避免二元前缀误判）
+        symbol = tencent_symbol(h["code"])
         market_data = await _fetch_market_data(symbol)
         price = _resolve_price(market_data, h)
         position_value = h.get("shares", 0) * price
@@ -409,7 +409,7 @@ async def main():
                 "buy_date": p.get("first_buy_date", ""),
             }
         )
-        symbol = f"{market_prefix(code)}{code}"
+        symbol = tencent_symbol(code)
         market_data = await _fetch_market_data(symbol)
         price = _resolve_price(market_data, p)
         position_value = p.get("shares", 0) * price

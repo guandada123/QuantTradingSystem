@@ -34,7 +34,7 @@ from services.advanced_risk_rules import (
 from services.market_data_provider import MarketDataProvider
 
 from shared.risk_config import RiskConfig
-from shared.stock_symbol import market_prefix
+from shared.stock_symbol import tencent_symbol
 
 # ──────────────────── 配置 ────────────────────
 
@@ -160,8 +160,9 @@ class DailyRiskMonitor:
             print(f"  检查实盘持仓: {len(live_holdings)} 只")
             for h in live_holdings:
                 holding = create_portfolio_holding_from_dict(h)
-                # 2026-12-16（disc-20261204-01）：市场前缀走 shared.stock_symbol.market_prefix 唯一真源
-                symbol = f"{market_prefix(h['code'])}{h['code']}"
+                # 2026-12-16：统一走 shared.stock_symbol.tencent_symbol（市场前缀含 5 开头沪市 ETF、
+                # 深市 15/16/18 与北交所 bj，避免二元前缀误判）
+                symbol = tencent_symbol(h["code"])
 
                 market_data = await self._get_market_data(symbol)
                 price = self._current_price(market_data, h)
@@ -187,8 +188,9 @@ class DailyRiskMonitor:
             print(f"  检查模拟盘持仓: {len(sim_holdings)} 只")
             for h in sim_holdings:
                 holding = create_portfolio_holding_from_dict(h)
-                # 2026-12-16（disc-20261204-01）：市场前缀走 shared.stock_symbol.market_prefix 唯一真源
-                symbol = f"{market_prefix(h['code'])}{h['code']}"
+                # 2026-12-16：统一走 shared.stock_symbol.tencent_symbol（市场前缀含 5 开头沪市 ETF、
+                # 深市 15/16/18 与北交所 bj，避免二元前缀误判）
+                symbol = tencent_symbol(h["code"])
 
                 market_data = await self._get_market_data(symbol)
                 price = self._current_price(market_data, h)

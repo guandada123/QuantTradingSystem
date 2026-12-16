@@ -36,7 +36,7 @@ from services.param_grids import get_stock_params
 from services.signals import generate_signals
 from sqlalchemy import create_engine, text
 
-from shared.stock_symbol import normalize_ts_code
+from shared.stock_symbol import normalize_ts_code, tencent_symbol
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -270,9 +270,7 @@ def fetch_realtime_quotes(stocks: list[dict]) -> dict:
     code_map = {}
     for s in stocks:
         ts = s["ts_code"]
-        code = ts.split(".")[0]
-        suffix = "sz" if ts.endswith("SZ") else "sh" if ts.endswith("SH") else ""
-        symbol = f"{suffix}{code}"
+        symbol = tencent_symbol(ts)
         symbols.append(symbol)
         code_map[symbol] = ts
 
