@@ -118,6 +118,8 @@ apply_secrets() {
         --from-literal=MINIQMT_USER="$MINIQMT_USER" \
         --from-literal=MINIQMT_PASSWORD="$MINIQMT_PASSWORD" \
         --from-literal=FEISHU_WEBHOOK="$FEISHU_WEBHOOK" \
+        --from-literal=API_KEYS="${API_KEYS:-}" \
+        --from-literal=STRATEGY_SERVICE_API_KEY="${API_KEYS:-}" \
         --from-literal=GF_SECURITY_ADMIN_PASSWORD=admin \
         --dry-run=client -o yaml | kubectl apply -f -
 

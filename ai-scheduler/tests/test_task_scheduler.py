@@ -564,13 +564,13 @@ class TestTaskSchedulerInternal:
 
     @pytest.mark.asyncio
     async def test_fetch_market_data_success(self):
-        """_fetch_market_data 成功"""
+        """_fetch_market_data 成功（解析 {code:0,data:{...}} 包装并带鉴权头）"""
         from services.task_scheduler import TaskScheduler
 
         mock_get = AsyncMock()
         mock_get.return_value.status_code = 200
         mock_get.return_value.json = MagicMock(
-            return_value={"ts_code": "000001.SH", "close": 3200},
+            return_value={"code": 0, "data": {"ts_code": "000001.SH", "close": 3200}},
         )
 
         scheduler = TaskScheduler(task_store={})
@@ -579,6 +579,9 @@ class TestTaskSchedulerInternal:
             result = await scheduler._fetch_market_data()
             assert "indices" in result
             assert len(result["indices"]) > 0
+            assert result["indices"][0]["ts_code"] == "000001.SH"
+            urls = [c.args[0] for c in mock_get.call_args_list]
+            assert any(u.endswith("/api/v1/stocks/realtime/000001.SH") for u in urls)
 
     @pytest.mark.asyncio
     async def test_fetch_market_data_partial_failure(self):
@@ -588,7 +591,10 @@ class TestTaskSchedulerInternal:
 
         mock_get = AsyncMock()
         mock_get.side_effect = [
-            MagicMock(status_code=200, json=lambda: {"ts_code": "000001.SH"}),
+            MagicMock(
+                status_code=200,
+                json=lambda: {"code": 0, "data": {"ts_code": "000001.SH"}},
+            ),
             httpx.TimeoutException("timeout"),
             httpx.TimeoutException("timeout"),
         ]
