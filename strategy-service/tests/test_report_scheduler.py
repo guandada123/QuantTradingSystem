@@ -908,3 +908,39 @@ class TestNormalizeReportDate:
         assert self._norm("garbage") == today
         assert self._norm(None) == today
         assert self._norm("2026-9-30-not-a-date") == today  # 非零填充不合法，显式回退
+
+
+class TestReportPushResultHonesty:
+    """飞书推送返回 False 时不得记录「已推送飞书」假成功（2026-12-16 审计修复）"""
+
+    SAMPLE_REPORT = {
+        "report_type": "daily",
+        "report_date": "2026-12-16",
+        "backtest_count": 1,
+        "summary": {"avg_sharpe": 0.5, "avg_return": 0.1},
+        "top_strategies": [],
+        "markdown": "## 日报",
+    }
+
+    @pytest.mark.asyncio
+    async def test_daily_push_false_logs_not_pushed(self):
+        mock_report_service = MagicMock()
+        mock_report_service.generate_daily_report.return_value = dict(self.SAMPLE_REPORT)
+        mock_alert = MagicMock()
+        mock_alert.send_backtest_report = AsyncMock(return_value=False)
+
+        with (
+            patch("services.report_service.report_service", mock_report_service),
+            patch("services.feishu_alert.get_alert_service", return_value=mock_alert),
+            patch("core.config.settings") as mock_settings,
+            patch("services.report_scheduler.report_jobs._save_report_to_db", return_value=True),
+            patch("services.report_scheduler.report_jobs.logger") as mock_logger,
+        ):
+            mock_settings.FEISHU_WEBHOOK = "https://webhook.example.com"
+            from services.report_scheduler import _job_daily_report
+
+            await _job_daily_report()
+
+        warning_texts = [str(c) for c in mock_logger.warning.call_args_list]
+        assert any("未成功" in t for t in warning_texts)
+        assert all("已推送" not in str(c) for c in mock_logger.info.call_args_list)

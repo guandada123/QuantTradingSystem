@@ -82,10 +82,11 @@ def insert_kline(ts_code: str, records: list, refresh: bool = False):
     而旧逻辑 `if existing: continue` 会让该快照永久固化（见 2026-09-03 事故：
     30 个交易日的 close/high/low/vol 均被盘中快照污染，成交量偏差最高达 98%）。
     盘后重跑 + refresh 即可用最终日 K 覆盖。
-    返回 (inserted, updated)。
+    返回 (inserted, updated, errors)；errors 为写库失败行数，供上层判失败而非静默成功。
     """
     inserted = 0
     updated = 0
+    errors = 0
     with engine.connect() as conn:
         for r in records:
             if len(r) < 6:
@@ -127,6 +128,7 @@ def insert_kline(ts_code: str, records: list, refresh: bool = False):
                 except Exception as e:
                     print(f"    DB update error: {e}")
                     conn.rollback()
+                    errors += 1
                 continue
 
             try:
@@ -150,11 +152,12 @@ def insert_kline(ts_code: str, records: list, refresh: bool = False):
             except Exception as e:
                 print(f"    DB insert error: {e}")
                 conn.rollback()
+                errors += 1
         conn.commit()
-    return inserted, updated
+    return inserted, updated, errors
 
 
-def main():
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser()
@@ -166,7 +169,7 @@ def main():
         help="UPDATE 已存在的行（用于覆盖盘中快照固化的脏数据）",
     )
     parser.add_argument("--list", action="store_true", help="List current daily_kline stats")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.list:
         with engine.connect() as conn:
@@ -177,31 +180,48 @@ def main():
             r = conn.execute(text("SELECT MAX(trade_date) FROM daily_kline"))
             latest = r.scalar()
             print(f"daily_kline: {total} rows, {symbols} symbols, latest {latest}")
-        return
+        return 0
 
     stocks = args.stocks.split(",") if args.stocks else DEFAULT_STOCKS
     days = args.days
 
     total_ins = 0
     total_upd = 0
+    total_errors = 0
+    failed_stocks: list[str] = []
     for ts_code in stocks:
         ts_code = ts_code.strip()
         print(f"Fetching {ts_code}...", end=" ")
         records = fetch_kline_tencent(ts_code, days)
         if not records:
             print("0 records")
+            failed_stocks.append(ts_code)
             continue
-        n_ins, n_upd = insert_kline(ts_code, records, refresh=args.refresh)
+        n_ins, n_upd, n_err = insert_kline(ts_code, records, refresh=args.refresh)
         total_ins += n_ins
         total_upd += n_upd
-        print(f"{n_ins} inserted, {n_upd} updated (total {len(records)} fetched)")
+        total_errors += n_err
+        print(f"{n_ins} inserted, {n_upd} updated, {n_err} errors (total {len(records)} fetched)")
         time.sleep(0.5)  # rate limit
 
+    if not failed_stocks and total_errors == 0:
+        print(
+            f"\n✅ Done: {total_ins} inserted / {total_upd} updated across {len(stocks)} stocks"
+            + (" [refresh 模式]" if args.refresh else "")
+        )
+        return 0
+
     print(
-        f"\n✅ Done: {total_ins} inserted / {total_upd} updated across {len(stocks)} stocks"
+        f"\n❌ 数据写入未完全成功: {len(failed_stocks)}/{len(stocks)} 只未取到数据, "
+        f"{total_errors} 条写库失败（{total_ins} inserted / {total_upd} updated）"
         + (" [refresh 模式]" if args.refresh else "")
     )
+    if failed_stocks:
+        print(f"   未取到数据: {', '.join(failed_stocks)}")
+    if failed_stocks and len(failed_stocks) == len(stocks):
+        return 1  # 全部失败
+    return 2  # 部分成功（供自动化判告警级别）
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

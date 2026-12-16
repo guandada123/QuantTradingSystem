@@ -164,8 +164,8 @@ class FeishuAlertService:
             data={"信号": action, "置信度": f"{confidence:.1f}%"},
         )
 
-    async def send_backtest_report(self, report: dict, report_type: str = "daily"):
-        """发送回测报告到飞书
+    async def send_backtest_report(self, report: dict, report_type: str = "daily") -> bool:
+        """发送回测报告到飞书；返回是否送达（业务 code/StatusCode == 0）
 
         Args:
             report: ReportService 生成的报告 dict，包含 feishu_card 字段
@@ -174,7 +174,7 @@ class FeishuAlertService:
         card = report.get("feishu_card")
         if not card:
             logger.warning("[FeishuAlert] 报告中无 feishu_card 字段，跳过推送")
-            return
+            return False
 
         # 添加报告类型标签
         label_map = {"daily": "日报", "weekly": "周报", "monthly": "月报"}
@@ -182,10 +182,10 @@ class FeishuAlertService:
             f"🔬 回测{label_map.get(report_type, '报告')} · {report.get('report_date', '')}"
         )
 
-        await self._send_card(card)
+        return await self._send_card(card)
 
-    async def _send_card(self, card: dict):
-        """发送飞书交互式卡片"""
+    async def _send_card(self, card: dict) -> bool:
+        """发送飞书交互式卡片；返回飞书业务层是否确认成功（fail-closed）"""
         tid = trace_id_var.get()
         trace_tag = f" | [trace_id: {tid[:8]}]" if tid else ""
 
@@ -213,18 +213,15 @@ class FeishuAlertService:
             assert self.webhook_url is not None  # noqa: S101
             async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.post(self.webhook_url, json=payload)
-                if resp.status_code == 200:
-                    result = resp.json()
-                    if result.get("code") == 0:
-                        logger.info("[FeishuAlert] 卡片推送成功")
-                    else:
-                        logger.warning(f"[FeishuAlert] 卡片推送返回异常: {result}")
-                else:
-                    logger.warning(
-                        f"[FeishuAlert] 卡片推送失败 HTTP {resp.status_code}: {resp.text}"
-                    )
+            ok, detail = verify_feishu_webhook_response(resp)
+            if ok:
+                logger.info("[FeishuAlert] 卡片推送成功")
+                return True
+            logger.error(f"[FeishuAlert] 卡片推送失败: {detail}")
+            return False
         except Exception as e:
             logger.error(f"[FeishuAlert] 卡片推送异常: {e}")
+            return False
 
 
 # 全局实例

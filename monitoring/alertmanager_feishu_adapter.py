@@ -161,8 +161,42 @@ def format_group_summary(alerts: list[dict], status: str) -> dict[str, Any]:
     }
 
 
+def verify_feishu_response(resp: Any) -> tuple[bool, str]:
+    """校验飞书 Webhook 响应（HTTP 200 ≠ 业务成功）。
+
+    本文件随 Dockerfile.alertmanager-feishu 单文件打包（构建上下文仅 monitoring/，
+    无 shared 包），故内联与 shared/feishu_webhook.py 同口径的 fail-closed 校验：
+    非 200、非 JSON、非 dict、缺 code/StatusCode、code 非 0 均判失败。
+    """
+    status = getattr(resp, "status_code", None)
+    if status != 200:
+        body = getattr(resp, "text", "") or ""
+        return False, f"HTTP {status}: {str(body)[:200]}"
+
+    try:
+        payload = resp.json()
+    except Exception as e:
+        return False, f"响应不是合法 JSON: {e}"
+
+    if not isinstance(payload, dict):
+        return False, f"响应结构异常: {str(payload)[:200]}"
+
+    if "code" in payload:
+        code = payload["code"]
+    elif "StatusCode" in payload:
+        code = payload["StatusCode"]
+    else:
+        return False, f"响应缺少 code/StatusCode: {str(payload)[:200]}"
+
+    if str(code) != "0":
+        msg = payload.get("msg") or payload.get("StatusMessage") or payload.get("message") or ""
+        return False, f"飞书业务错误 code={code} msg={msg}"
+
+    return True, "ok"
+
+
 async def send_feishu_card(card: dict[str, Any]) -> bool:
-    """发送飞书卡片消息"""
+    """发送飞书卡片消息（返回飞书业务层是否确认成功）"""
     if not FEISHU_WEBHOOK:
         logger.warning("FEISHU_ALERT_WEBHOOK not configured, skipping")
         return False
@@ -172,13 +206,10 @@ async def send_feishu_card(card: dict[str, Any]) -> bool:
     try:
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.post(FEISHU_WEBHOOK, json={"msg_type": "interactive", "card": card})
-            if resp.status_code == 200:
-                result = resp.json()
-                if result.get("code") == 0:
-                    return True
-                logger.error(f"Feishu API error: {result}")
-            else:
-                logger.error(f"Feishu HTTP error: {resp.status_code}")
+        ok, detail = verify_feishu_response(resp)
+        if ok:
+            return True
+        logger.error(f"Feishu send failed: {detail}")
     except Exception as e:
         logger.error(f"Failed to send feishu card: {e}")
     return False
@@ -209,9 +240,13 @@ async def handle_alertmanager_webhook(request: Request):
         card = format_group_summary(alerts, status)
 
     success = await send_feishu_card(card)
-    logger.info(f"Alert sent: {len(alerts)} alerts → feishu {'OK' if success else 'FAILED'}")
+    if not success:
+        # 必须返回非 2xx：Alertmanager 只对非 2xx 重试，返回 200+failed 会被当作已送达而静默丢告警
+        logger.error(f"Alert delivery failed: {len(alerts)} alerts → feishu")
+        return JSONResponse(status_code=502, content={"status": "failed", "count": len(alerts)})
 
-    return JSONResponse({"status": "sent" if success else "failed", "count": len(alerts)})
+    logger.info(f"Alert sent: {len(alerts)} alerts → feishu OK")
+    return JSONResponse({"status": "sent", "count": len(alerts)})
 
 
 @app.post("/test")
@@ -234,7 +269,9 @@ async def test_webhook(request: Request):
     }
     card = format_alert_card(test_alert, "firing")
     success = await send_feishu_card(card)
-    return {"status": "sent" if success else "failed"}
+    if not success:
+        return JSONResponse(status_code=502, content={"status": "failed"})
+    return JSONResponse({"status": "sent"})
 
 
 @app.get("/health")

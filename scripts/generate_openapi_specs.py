@@ -30,11 +30,12 @@ def fetch_openapi(port: int, host: str = "http://localhost") -> dict:
         return json.loads(resp.read().decode())
 
 
-def generate_specs(output_dir: str | None = None, host: str = "http://localhost"):
-    """为主干生成并保存 OpenAPI 规范"""
+def generate_specs(output_dir: str | None = None, host: str = "http://localhost") -> int:
+    """生成并保存 OpenAPI 规范；返回失败的服务数（0 = 全部成功）"""
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)
 
+    failed: list[str] = []
     for port, name, label in DEFAULT_SERVICES:
         filename = f"{name}.json"
         path = os.path.join(output_dir, filename) if output_dir else filename
@@ -48,10 +49,20 @@ def generate_specs(output_dir: str | None = None, host: str = "http://localhost"
             print(f"✅ {endpoints} 个端点 -> {path}")
         except URLError as e:
             print(f"❌ 连接失败: {e.reason}")
+            failed.append(f"{name}(:{port})")
         except Exception as e:
             print(f"❌ 错误: {e}")
+            failed.append(f"{name}(:{port})")
 
-    print("\n✨ OpenAPI 规范生成完成!")
+    if failed:
+        print(
+            f"\n❌ OpenAPI 规范生成未完成：{len(failed)}/{len(DEFAULT_SERVICES)} 个服务失败: "
+            f"{', '.join(failed)}"
+        )
+        return len(failed)
+
+    print(f"\n✨ OpenAPI 规范生成完成（{len(DEFAULT_SERVICES)} 个服务）!")
+    return 0
 
 
 if __name__ == "__main__":
@@ -68,4 +79,5 @@ if __name__ == "__main__":
     if args.prod:
         args.host = "http://strategy-service"  # 在 Docker 网络内部用服务名
 
-    generate_specs(output_dir=args.output, host=args.host)
+    failed = generate_specs(output_dir=args.output, host=args.host)
+    sys.exit(1 if failed else 0)
