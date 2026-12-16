@@ -70,6 +70,21 @@ class TestSendAlert:
         mock_httpx_post.assert_called_once()
 
     @pytest.mark.asyncio
+    async def test_send_alert_business_error_logs_failure(
+        self, alert_service, mock_httpx_post, caplog
+    ):
+        """HTTP 200 但业务 code≠0 时不得打印成功，应记录失败详情"""
+        import logging
+
+        mock_httpx_post.return_value.json.return_value = {
+            "code": 19024,
+            "msg": "Key Words Not Found",
+        }
+        with caplog.at_level(logging.ERROR):
+            await alert_service.send_alert("标题", "内容")
+        assert any("19024" in rec.message for rec in caplog.records)
+
+    @pytest.mark.asyncio
     async def test_send_alert_card_structure(self, alert_service, mock_httpx_post):
         """验证飞书卡片 JSON 结构"""
         from services.feishu_alert import AlertLevel

@@ -33,6 +33,7 @@ class TestHealthAlertService:
         from services.feishu_alert import AlertLevel
 
         mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {"code": 0}
         mock_client = AsyncMock()
         mock_client.post = AsyncMock(return_value=mock_resp)
         mock_http_client.return_value.__aenter__.return_value = mock_client
@@ -53,6 +54,7 @@ class TestHealthAlertService:
         from services.feishu_alert import AlertLevel
 
         mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {"code": 0}
         mock_client = AsyncMock()
         mock_client.post = AsyncMock(return_value=mock_resp)
         mock_http_client.return_value.__aenter__.return_value = mock_client
@@ -83,6 +85,7 @@ class TestHealthAlertService:
     async def test_send_service_down(self, mock_http_client, alert_service):
         """服务宕机告警使用 CRITICAL 级别"""
         mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {"code": 0}
         mock_client = AsyncMock()
         mock_client.post = AsyncMock(return_value=mock_resp)
         mock_http_client.return_value.__aenter__.return_value = mock_client
@@ -101,6 +104,7 @@ class TestHealthAlertService:
     async def test_send_service_recovered(self, mock_http_client, alert_service):
         """服务恢复通知使用绿色模板"""
         mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {"code": 0}
         mock_client = AsyncMock()
         mock_client.post = AsyncMock(return_value=mock_resp)
         mock_http_client.return_value.__aenter__.return_value = mock_client
@@ -118,6 +122,7 @@ class TestHealthAlertService:
     async def test_send_health_report(self, mock_http_client, alert_service):
         """健康报告：全部正常时使用 INFO 级别"""
         mock_resp = MagicMock(status_code=200)
+        mock_resp.json.return_value = {"code": 0}
         mock_client = AsyncMock()
         mock_client.post = AsyncMock(return_value=mock_resp)
         mock_http_client.return_value.__aenter__.return_value = mock_client

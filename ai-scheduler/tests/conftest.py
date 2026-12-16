@@ -4,7 +4,7 @@ ai-scheduler 测试公共 fixtures
 
 import os
 import sys
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -46,6 +46,7 @@ def mock_httpx_post():
     with patch("services.feishu_alert.httpx.AsyncClient.post", new_callable=AsyncMock) as mock:
         mock.return_value.status_code = 200
         mock.return_value.text = "ok"
+        mock.return_value.json = MagicMock(return_value={"code": 0})
         yield mock
 
 
