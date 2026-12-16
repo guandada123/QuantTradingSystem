@@ -31,8 +31,11 @@ alerts 表**无任何写入方**，而且表结构跟 API 读的列不一致（�
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+from datetime import date
+from pathlib import Path
 
 import psycopg2
 
@@ -199,8 +202,6 @@ def eval_consecutive_loss(cur, rule, **_) -> tuple[bool, str | None, str | None]
 
 
 # ---- 标的豁免白名单（2026-12-01 决策卡 #60）------------------------------------
-import json
-from pathlib import Path
 
 # 「豁免」是**派生计算时剔除该标的**，原始持仓一行不动（取数后立即剔，不留副本），
 # 不是剪枝/删行。三条 fail-closed 原则见 `_removable_exemption` 的 docstring。
@@ -221,18 +222,23 @@ def _norm_code(code) -> str:
 def load_exemptions(today=None) -> dict[int, dict[str, str]]:
     """返回 {rule_id: {ts_code: expires_on}}，只保留未到期条目。
 
-    fail-closed：文件缺失 / 解析失败 -> 返回空字典（= 不豁免，照常告警）。
+    fail-closed：文件缺失 / 解析失败 / 顶层结构非法 -> 返回空字典（= 不豁免，照常告警）。
     绝不因配置坏掉而把风险静默掉。
     """
-    from datetime import date as _date
-
-    day = today or _date.today()
+    day = today or date.today()
     try:
         raw = json.loads(EXEMPTION_FILE.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 —— 配置坏掉就按「无豁免」走
         return {}
+    if not isinstance(raw, dict):
+        return {}
+    items = raw.get("exemptions")
+    if not isinstance(items, list):
+        return {}
     out: dict[int, dict[str, str]] = {}
-    for item in raw.get("exemptions") or []:
+    for item in items:
+        if not isinstance(item, dict):
+            continue
         rid = _parse_rule_id(item)
         code = _parse_code(item)
         exp = _parse_expiry(item)
@@ -259,8 +265,11 @@ def _parse_code(item) -> str:
 
 def _parse_expiry(item) -> str:
     try:
-        exp = str(item.get("expires_on") or "")
-        return exp if len(exp) == 10 else ""
+        exp = str(item.get("expires_on") or "").strip()
+        if len(exp) != 10:
+            return ""
+        date.fromisoformat(exp)  # 严格校验真实存在的 YYYY-MM-DD，拒绝 2026-13-99 等
+        return exp
     except Exception:
         return ""
 
