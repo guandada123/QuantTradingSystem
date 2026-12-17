@@ -585,22 +585,40 @@ class TestSignalRsi:
         assert all(s == 0 for s in result)
 
     def test_buy_oversold_cross(self):
-        """持续下跌 RSI 跌破超卖线 → 买入"""
-        closes = [100.0 * (0.98**i) for i in range(40)]
+        """RSI 从超买区回落跌破超卖线 → 买入
+
+        2026-12-17 口径修正：原数据用单调下跌（RSI 从 index14 起恒为 0），
+        只靠"占位 50 充当前值"的假交叉才通过。改为先涨后跌，让 RSI 真实下穿 30。
+        """
+        closes = [100.0 + i for i in range(20)] + [120.0 - i * 2 for i in range(15)]
         result = _signal_rsi(closes, {"period": 14, "oversold": 30, "overbought": 70})
         assert 1 in result
 
     def test_sell_overbought_cross(self):
-        """持续上涨 RSI 突破超买线 → 卖出"""
-        closes = [100.0 * (1.02**i) for i in range(40)]
+        """RSI 从超卖区回升上穿超买线 → 卖出"""
+        closes = [100.0 - i * 0.5 for i in range(20)] + [90.0 + i * 1.5 for i in range(20)]
         result = _signal_rsi(closes, {"period": 14, "oversold": 30, "overbought": 70})
         assert -1 in result
 
     def test_custom_params(self):
-        """自定义阈值"""
-        closes = [100.0 * (1.03**i) for i in range(40)]
+        """自定义周期/阈值：RSI(10) 从高位下穿 25 → 买入"""
+        closes = [100.0 + i for i in range(12)] + [112.0 - i * 2 for i in range(12)]
         result = _signal_rsi(closes, {"period": 10, "oversold": 25, "overbought": 75})
-        assert -1 in result
+        assert 1 in result
+
+    def test_first_valid_rsi_day_does_not_emit_false_cross(self):
+        """首个真实 RSI 日（index=period）不得与占位值 50.0 比较出假信号（2026-12-17 修复）。
+
+        连跌 14 天后 index=14 的 RSI=0、index=13 是 50.0 占位 → 旧实现发 BUY。
+        修复后必须无信号（比较两侧都须为真实 RSI）。
+        """
+        closes = [100.0 - i for i in range(15)] + [50.0]
+        result = _signal_rsi(closes, {"period": 14, "oversold": 30, "overbought": 70})
+        assert result[14] == 0, f"index14 不得用占位 50 当'前值'发假交叉: {result}"
+        # 上涨侧同样要挡住
+        closes_up = [100.0 + i for i in range(15)] + [250.0]
+        result_up = _signal_rsi(closes_up, {"period": 14, "oversold": 30, "overbought": 70})
+        assert result_up[14] == 0, f"上涨侧首日不得发假 SELL: {result_up}"
 
 
 # ============================================================

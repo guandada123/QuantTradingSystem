@@ -21,7 +21,12 @@ def _signal_rsi(closes: list[float], params: dict) -> list[int]:
     n = len(closes)
     signals: list[int] = [0] * n
 
-    for i in range(period, min(n, len(rsi_values))):
+    # 2026-12-17 修复：rsi[:period] 是 50.0 占位（calculate_rsi 的预热填充），
+    # 首个真实 RSI 在 index=period。原循环从 period 起 → i=period 时拿占位 50.0
+    # 当「前值」比较，连跌 14 天后第 15 天 RSI=0 立刻发 BUY（上涨侧同理会发 SELL），
+    # 是假交叉。改为从 period+1 起，保证比较的两侧都是真实 RSI。
+    # 同族口径：_signal_kdj 从 period+k_smooth 起、_signal_macd 从 slow+signal 起，均跳过预热。
+    for i in range(period + 1, min(n, len(rsi_values))):
         # RSI下穿超卖线 → 买入
         if rsi_values[i] < oversold and rsi_values[i - 1] >= oversold:
             signals[i] = 1
