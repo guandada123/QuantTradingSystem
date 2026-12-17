@@ -5,7 +5,6 @@ Stock Insight 技术指标计算模块
 
 import logging
 
-import numpy as np
 import pandas as pd
 
 logger = logging.getLogger(__name__)
@@ -30,33 +29,21 @@ def calculate_price_change(df: pd.DataFrame, days: int) -> float:
 
 
 def calculate_rsi(df: pd.DataFrame, period: int = 14) -> float:
-    """计算RSI指标"""
+    """计算最新一期 RSI（复用 services.indicators.momentum.calculate_rsi 单一实现）。
+
+    2026-12-17 修复：原实现把正/负 delta 分开取均值（忽略平盘日、窗口不对齐），
+    与 Wilder RSI 定义不一致；统一走 canonical Wilder 实现并取最后一天。
+    """
     if len(df) < period + 1:
         return 50.0
 
     try:
         close_col = "close" if "close" in df.columns else df.columns[-1]
-        prices = df[close_col].astype(float).values
+        prices = [float(x) for x in df[close_col].astype(float).tolist()]
 
-        deltas = np.diff(prices)
-        gains = deltas[deltas > 0]
-        losses = -deltas[deltas < 0]
+        from services.indicators.momentum import calculate_rsi as calculate_rsi_series
 
-        if len(gains) == 0 and len(losses) == 0:
-            return 50.0  # 所有差价为零（价格持平）
-        if len(losses) == 0:
-            return 100.0  # 全部上涨
-        if len(gains) == 0:
-            return 0.0  # 全部下跌
-
-        avg_gain = np.mean(gains[-period:]) if len(gains) >= period else np.mean(gains)
-        avg_loss = np.mean(losses[-period:]) if len(losses) >= period else np.mean(losses)
-
-        # avg_loss > 0 here (losses are positive values and len(losses) > 0)
-        rs = avg_gain / avg_loss
-        rsi = 100 - (100 / (1 + rs))
-
-        return float(min(max(rsi, 0), 100))
+        return float(calculate_rsi_series(prices, period)[-1])
     except Exception as e:
         logger.warning("计算RSI失败: %s", e)
         return 50.0

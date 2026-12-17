@@ -62,8 +62,8 @@ class TestSignalVwm:
     def test_insufficient_data(self, params):
         """数据不足应返回全零"""
         result = _signal_vwm([100.0] * 15, [10000.0] * 15, params)
-        # RSI 输出少 1，信号长度 = 15 - 1 = 14
-        assert len(result) == 14
+        # 信号长度与输入等长（RSI 已修复对齐）
+        assert len(result) == 15
         assert all(s == 0 for s in result)
 
     def test_flat_market_no_signal(self, params):
@@ -88,7 +88,7 @@ class TestSignalVwm:
           1) 20天横盘 + 30天缓升(101→130) 确立 MA5>MA20
           2) 一天回踩 120 (< MA5) — 条件 6: close[i-1] <= MA5[i-1]
           3) 跳涨 135 + 放量 + RSI 50-80 — 触发 BUY
-          4) 再延续几天让索引落在 n-1 内（RSI 输出少 1）
+          4) 再延续几天确认信号可持续触发
         """
         closes = [100.0] * 20 + list(range(101, 131)) + [120.0, 135.0, 136.0, 137.0, 138.0]
         volumes = [10000.0] * 50 + [20000.0, 25000.0, 25000.0, 26000.0, 27000.0]
@@ -118,8 +118,8 @@ class TestSignalVwm:
         closes = [100.0] * 35 + list(range(101, 111)) + [105.0, 115.0, 116.0, 117.0]
         volumes = [10000.0] * 45 + [20000.0] * 4
         result = _signal_vwm(closes, volumes, p)
-        # 不应崩溃，RSI 输出少 1，信号长度 = len(closes) - 1
-        assert len(result) == len(closes) - 1
+        # 不应崩溃，信号长度与输入等长
+        assert len(result) == len(closes)
         assert all(s in (-1, 0, 1) for s in result)
 
     def test_default_params_empty(self):
@@ -127,8 +127,8 @@ class TestSignalVwm:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             result = _signal_vwm([100.0] * 30, [10000.0] * 30, {})
-        # RSI 输出少 1
-        assert len(result) == 29
+        # 信号长度与输入等长
+        assert len(result) == 30
 
 
 # ============================================================
@@ -216,8 +216,8 @@ class TestSignalBollinger:
         p["period"] = 10
         p["std_mult"] = 1.5
         result = _signal_bollinger([100.0] * 30, p)
-        # RSI 输出少 1
-        assert len(result) == 29
+        # 信号长度与输入等长
+        assert len(result) == 30
 
     def test_buy_requires_fresh_break(self, params):
         """BUY 需要刚跌破下轨（close[i-1] > lower[i-1])"""
@@ -368,10 +368,11 @@ class TestSignalVbm:
 
         使用 25 天横盘 + 最后几天急拉来命中 BUY 条件
         """
-        closes = [100.0] * 30 + [105, 110, 115, 120, 125, 130]
+        # 先小幅下跌积累 RSI 缓冲，最后一天放量突破 → 既满足 ROC 也满足 RSI<70
+        closes = [100.0] * 25 + [99, 98, 99, 98, 99, 98, 97, 96] + [103.0]
         highs = [c * 1.03 for c in closes]
         lows = [c * 0.97 for c in closes]
-        volumes = [10000.0] * 30 + [20000.0] * 6
+        volumes = [10000.0] * (len(closes) - 1) + [30000.0]
         result = _signal_vbm(closes, highs, lows, volumes, params)
         assert 1 in result
 
@@ -1019,20 +1020,20 @@ class TestGenerateSignals:
     def test_vwm_strategy(self, sample_data):
         """VWM 策略调度"""
         result = generate_signals(sample_data, "vwm")
-        # RSI 输出少 1，信号长度比输入少 1
-        assert len(result) == len(sample_data) - 1
+        # 信号长度与输入等长
+        assert len(result) == len(sample_data)
         assert all(s in (-1, 0, 1) for s in result)
 
     def test_bollinger_strategy(self, sample_data):
         """BBR 策略调度"""
         result = generate_signals(sample_data, "bollinger")
-        assert len(result) == len(sample_data) - 1
+        assert len(result) == len(sample_data)
 
     def test_combo_strategy(self, sample_data):
         """Combo VWM+BBR 策略调度（之前返回 None 的 bug 修复验证）"""
         result = generate_signals(sample_data, "combo-vwm-bbr")
         assert result is not None
-        assert len(result) == len(sample_data) - 1
+        assert len(result) == len(sample_data)
 
     def test_vbm_strategy(self, sample_data):
         """VBM 策略调度"""

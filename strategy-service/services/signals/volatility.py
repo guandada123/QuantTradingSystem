@@ -154,10 +154,8 @@ def _signal_vpb(
     # ATR 均线（用于波动率事件检测）
     atr_ma = indicators.calculate_ma(atr, event_lookback)
 
-    # RSI (返回长度可能比 closes 少 1，补齐 NaN 保持对齐)
+    # RSI 与 closes 等长（calculate_rsi 已修复对齐，无需补 NaN）
     rsi_values = list(indicators.calculate_rsi(closes, 14))
-    while len(rsi_values) < n:
-        rsi_values.append(float("nan"))
 
     # 短期均线（用于趋势退出判断）
     short_ma = indicators.calculate_ma(closes, ma_exit_period)
