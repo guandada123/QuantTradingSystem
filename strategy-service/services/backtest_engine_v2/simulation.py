@@ -125,7 +125,13 @@ class _SimulationMixin(_BacktestEngineContract):
             return
 
         self.cash -= total_cost
-        self.positions[ts_code] = {"qty": buy_qty, "cost_price": exec_price, "buy_date": date}
+        self.positions[ts_code] = {
+            "qty": buy_qty,
+            "cost_price": exec_price,
+            # 2026-12-17：单笔回合盈亏须扣买入佣金（现金账已扣，TradeRecord.pnl 原漏扣）
+            "buy_commission": commission,
+            "buy_date": date,
+        }
         self.buy_date_map[ts_code] = date
         self.total_trade_amount += amount
 
@@ -171,8 +177,8 @@ class _SimulationMixin(_BacktestEngineContract):
         self.cash += net_revenue
         self.total_trade_amount += amount
 
-        # 计算盈亏
-        cost_basis = pos["cost_price"] * sell_qty
+        # 计算盈亏（买入佣金计入回合成本，与现金账口径一致）
+        cost_basis = pos["cost_price"] * sell_qty + float(pos.get("buy_commission", 0.0))
         pnl = net_revenue - cost_basis
 
         # 持仓天数
