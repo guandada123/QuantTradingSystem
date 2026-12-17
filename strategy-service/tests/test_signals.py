@@ -1468,6 +1468,23 @@ class TestSignalVpb:
         buys = sum(1 for s in result if s == 1)
         assert buys == 0, f"低价股应被过滤, buys={buys}"
 
+    def test_confirm_signal_emitted_on_confirmation_day_not_breakout_day(self, base_params):
+        """确认型突破：BUY 必须落在确认日 i，不得回填突破日 pidx（未来函数回归）。"""
+        closes, highs, lows, volumes = self._gen_consolidation(n=40)
+        # index 40：放量突破
+        closes.append(closes[-1] + 5)
+        highs.append(closes[-1] + 0.5)
+        lows.append(closes[-1] - 2)
+        volumes.append(30000)
+        # index 41：确认日（不破位）
+        closes.append(closes[-1] + 1)
+        highs.append(closes[-1] + 0.25)
+        lows.append(closes[-1] - 1.5)
+        volumes.append(20000)
+        result = _signal_vpb(closes, highs, lows, volumes, base_params)
+        assert result[40] == 0, "突破日尚不能确认，不得在 index 40 提前给 BUY"
+        assert result[41] == 1, "确认日 index 41 才应发 BUY"
+
     def test_pending_entries_confirmation(self, base_params):
         """待确认突破在确认期内跌破则不确认"""
         p = base_params.copy()
