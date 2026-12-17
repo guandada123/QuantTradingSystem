@@ -49,6 +49,23 @@ class _WalkForwardMixin(_BacktestEngineContract):
             - overfit_ratio: 过拟合比率（测试期夏普/训练期夏普的均值）
         """
         t0 = time.monotonic()
+        # 2026-12-17 修复：窗口参数必须为正整数（引擎层兜底，API 层另有 Pydantic 校验）。
+        # 原来 step_days=0 → 下方 `// step_days` 抛 ZeroDivisionError；负 step_days →
+        # while 条件恒真 + 每次 offset 减小 → IndexError/死循环。
+        if train_days <= 0 or test_days <= 0 or step_days <= 0:
+            logger.warning(
+                "BacktestEngine: Walk-Forward 参数非法",
+                ts_code=ts_code,
+                strategy=strategy,
+                train_days=train_days,
+                test_days=test_days,
+                step_days=step_days,
+            )
+            return {
+                "error": "窗口参数必须为正整数（train_days/test_days/step_days）",
+                "windows": [],
+            }
+
         # 获取数据
         data = self.fetch_market_data(ts_code, self.config.start_date, self.config.end_date)
         if not data:
