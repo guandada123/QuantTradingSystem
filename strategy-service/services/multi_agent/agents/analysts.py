@@ -50,8 +50,8 @@ class FundamentalAnalyst(BaseAgent):
                         result["pe"] = str(pe)
                     if pb and pb != "-":
                         result["pb"] = str(pb)
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"{self.name}: {raw_code} PE/PB 获取失败(保留 N/A): {e}")
 
             # ROE 从财务指标获取
             try:
@@ -61,8 +61,8 @@ class FundamentalAnalyst(BaseAgent):
                     if not roe_row.empty:
                         val = roe_row.iloc[0, 1]  # 最新一期
                         result["roe"] = f"{float(val):.1f}%"
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug(f"{self.name}: {raw_code} ROE 获取失败(保留 N/A): {e}")
 
             logger.info(
                 f"{self.name}: {raw_code} PE={result['pe']} PB={result['pb']} ROE={result['roe']}"

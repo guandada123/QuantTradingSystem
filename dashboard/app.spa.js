@@ -115,7 +115,7 @@ const PageHome = {
           <div class="metric-card-big" id="pnl-card">
             <div class="metric-icon" style="background:rgba(83,74,183,0.10);color:var(--color-brand-600)">📊</div>
             <div class="metric-body">
-              <div class="metric-label">今日盈亏</div>
+              <div class="metric-label">累计盈亏</div>
               <div class="metric-number" id="summary-pnl">--</div>
               <div class="metric-subtitle">待计算</div>
             </div>

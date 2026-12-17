@@ -331,6 +331,29 @@ class TestFetchTodayQuote:
         with patch("httpx.AsyncClient", factory):
             assert await provider._fetch_today_quote("sh600584") is None
 
+    async def test_34_fields_truncated_returns_none_without_exception_log(self, provider, caplog):
+        """边界修正：parts[33]/[34] 需要 len > 34，34 字段应直接判缺失而非越界告警。"""
+        parts = ["0"] * 35
+        parts[3] = "10.00"
+        parts[4] = "9.50"
+        parts[5] = "9.60"
+        parts[6] = "12345"
+        parts[32] = "5.26"
+        parts[33] = "10.60"
+        parts[34] = "9.40"
+
+        factory = _client_factory(_resp(text="v_sh600584=" + "~".join(parts)))
+        with patch("httpx.AsyncClient", factory):
+            quote = await provider._fetch_today_quote("sh600584")
+        assert quote is not None
+        assert quote["high"] == 10.6 and quote["low"] == 9.4
+
+        factory_short = _client_factory(_resp(text="v_sh600584=" + "~".join(parts[:34])))
+        with caplog.at_level(logging.WARNING):
+            with patch("httpx.AsyncClient", factory_short):
+                assert await provider._fetch_today_quote("sh600584") is None
+        assert not any("腾讯当日行情获取失败" in r.message for r in caplog.records)
+
     async def test_returns_none_on_network_error(self, provider):
         client = MagicMock()
         client.get = AsyncMock(side_effect=RuntimeError("boom"))

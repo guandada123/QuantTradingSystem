@@ -75,7 +75,7 @@
       <div class="card-metric"><div class="metric-label">总资产</div><div class="metric-value">{{ formatMoney(summary.total_assets) }}</div></div>
       <div class="card-metric"><div class="metric-label">可用资金</div><div class="metric-value">{{ formatMoney(summary.available_cash) }}</div></div>
       <div class="card-metric"><div class="metric-label">持仓市值</div><div class="metric-value">{{ formatMoney(summary.market_value) }}</div></div>
-      <div class="card-metric"><div class="metric-label">今日盈亏</div><div class="metric-value" :class="pnlClass">{{ formatMoney(summary.day_pnl) }}</div></div>
+      <div class="card-metric"><div class="metric-label">累计盈亏</div><div class="metric-value" :class="pnlClass">{{ formatMoney(summary.day_pnl) }}</div></div>
     </div>
 
     <div class="order-layout" style="display:grid;grid-template-columns:360px 1fr;gap:20px">
