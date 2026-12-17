@@ -397,10 +397,12 @@ class TestTechnicalIndicators:
         assert result[2] == pytest.approx(2.0)
 
     def test_calculate_ma_empty(self, engine):
-        """空列表返回 period-1 个 NaN"""
+        """空列表返回等长空列表（短输入不返回比输入更长的结果）"""
         result = indicators.calculate_ma([], 5)
-        assert all(math.isnan(v) for v in result)
-        assert len(result) == 4  # period - 1
+        assert result == []
+        short = indicators.calculate_ma([1.0, 2.0], 5)
+        assert len(short) == 2
+        assert all(math.isnan(v) for v in short)
 
     def test_calculate_rsi_overbought(self, engine):
         """连续上涨 → RSI接近100"""

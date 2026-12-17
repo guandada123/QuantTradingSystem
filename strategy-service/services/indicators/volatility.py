@@ -35,6 +35,9 @@ def _cached_bollinger(
     n = len(prices)
     if period <= 0:
         return (), (), ()
+    if n < period:
+        empty = tuple(float("nan") for _ in range(n))
+        return empty, empty, empty
 
     # 前缀和
     prefix = [0.0]
