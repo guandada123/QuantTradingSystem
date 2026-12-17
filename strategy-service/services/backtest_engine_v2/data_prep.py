@@ -100,15 +100,21 @@ class _DataPrepMixin(_BacktestEngineContract):
                 date_index[d][ts_code] = row
 
         # 信号索引 {ts_code: {date: signal}}
+        # 2026-12-17 修复：多策略同日信号原用「最后写入者胜」—— 顺序依赖、非确定性：
+        # ma-cross=+1 与 macd=-1 同日时，谁在 strategies 列表后面谁生效（同一数据
+        # 换策略顺序会得到不同收益）。改为按日聚合：同向取该方向，反向冲突置 0
+        # （宁可错过不可做错），单策略行为完全不变。
         signal_index: dict[str, dict[str, int]] = {}
         for ts_code, market_data in data.items():
             signal_index[ts_code] = {}
+            by_date: dict[str, set[int]] = {}
             for strategy in self.config.strategies:
                 sigs = all_signals[ts_code][strategy]
                 for idx, row in enumerate(market_data):
-                    d = row["trade_date"]
                     if idx < len(sigs) and sigs[idx] != 0:
-                        signal_index[ts_code][d] = sigs[idx]
+                        by_date.setdefault(row["trade_date"], set()).add(sigs[idx])
+            for d, vals in by_date.items():
+                signal_index[ts_code][d] = vals.pop() if len(vals) == 1 else 0
 
         return common_dates, date_index, signal_index
 

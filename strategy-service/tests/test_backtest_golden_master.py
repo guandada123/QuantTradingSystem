@@ -191,3 +191,25 @@ def test_golden_master_is_deterministic_across_runs():
     assert _trade_tuples(a) == _trade_tuples(b)
     assert [p["nav"] for p in a.equity_curve] == [p["nav"] for p in b.equity_curve]
     assert a.total_return == b.total_return
+
+
+# ──────────────────── 多策略合并：结果不得依赖策略顺序 ────────────────────
+
+
+def test_multi_strategy_order_invariant():
+    """多策略同日信号冲突不得由「最后写入者胜」决定（2026-12-17 修复）。
+
+    修复前：ma-cross=+1 与 macd=-1 同日 → 取决于 strategies 列表顺序，
+    同数据换顺序 total_return 不同（-0.05658 vs -0.05812）。
+    修复后：冲突置 0（不交易），顺序无关。
+    """
+    a = _run(["ma-cross", "macd"])
+    b = _run(["macd", "ma-cross"])
+    assert a.total_return == b.total_return
+    assert _trade_tuples(a) == _trade_tuples(b)
+
+
+def test_multi_strategy_same_direction_still_trades():
+    """同向信号（都 +1）合并后仍应产生交易 —— 不能把「同日多策略」整体禁掉。"""
+    r = _run(["ma-cross", "rsi"])
+    assert r.total_trades > 0
