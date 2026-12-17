@@ -1008,6 +1008,43 @@ class TestWalkForward:
             assert "test_return" in w
             assert "test_max_dd" in w
 
+    def test_walk_forward_window_has_train_return(self, engine, mock_50_days):
+        """2026-12-17：windows 必须含 train_return（API 一直在读，此前从未返回 → 恒 0）"""
+        result = engine.walk_forward(
+            "000001.SZ", "ma-cross", train_days=20, test_days=5, step_days=10
+        )
+        assert result.get("windows"), "用例需至少 1 个窗口"
+        for w in result["windows"]:
+            assert "train_return" in w
+            assert isinstance(w["train_return"], float)
+
+
+def test_grid_search_skips_zero_trade_combinations():
+    """2026-12-17：零成交组合 sharpe=0 会挤掉有成交但亏钱的组合（sharpe<0）"""
+    from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+    bars = []
+    px = 10000
+    for i in range(140):
+        px = max(500, int(px * (1 + ((i * 37) % 41 - 20) / 1000.0)))
+        bars.append(
+            {
+                "trade_date": f"2024{(i // 28) + 1:02d}{(i % 28) + 1:02d}",
+                "open": px / 100,
+                "close": px / 100,
+                "high": px / 100 + 0.15,
+                "low": px / 100 - 0.15,
+                "vol": 1_000_000,
+            }
+        )
+    cfg = BacktestConfig(ts_codes=["000001.SZ"], strategies=["ma-cross"], initial_cash=100000.0)
+    eng = EnhancedBacktestEngine(cfg)
+    grid = {"ma_fast": [5, 10, 15], "ma_slow": [20, 40, 60]}
+    best_params, best_sharpe = eng._grid_search("000001.SZ", "ma-cross", bars, grid)
+    assert best_params, "应选出一个有成交的组合"
+    chosen = eng._run_single("000001.SZ", "ma-cross", bars, best_params)
+    assert chosen.total_trades > 0, "选中组合必须实际成交过"
+
 
 # ============================================================
 # 基准处理测试
