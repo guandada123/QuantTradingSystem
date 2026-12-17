@@ -955,6 +955,24 @@ class TestSignalObv:
             print(f"  OBV sell test: signals={[i for i, s in enumerate(result) if s != 0][:10]}")
         assert has_sell, "顶部背离应有 SELL 信号"
 
+    def test_buy_bottom_divergence_obv_not_new_low(self, params):
+        """价格走弱接近低位但 OBV 未创新低且回升 → 底部背离 BUY（原条件方向写反）。"""
+        closes = [100.0] * 50 + [
+            100.2,
+            99.9,
+            100.1,
+            99.8,
+            100.0,
+            99.7,
+            99.9,
+            99.6,
+            99.8,
+            99.5,
+        ]
+        volumes = [10000.0] * 50 + [50000.0, 1000.0] * 5
+        result = _signal_obv(closes, volumes, params)
+        assert result[-1] == 1
+
     def test_custom_params(self):
         """自定义参数"""
         p = {"lookback": 15, "obv_period": 10, "vol_surge_mult": 1.5}
