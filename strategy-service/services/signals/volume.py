@@ -99,11 +99,6 @@ def _signal_obv(closes: list[float], volumes: list[float], params: dict) -> list
         if i < lookback or i < 2:
             continue
 
-        # 近期价格极值
-        recent_closes = closes[i - lookback + 1 : i + 1]
-        recent_high = max(recent_closes)
-        recent_low = min(recent_closes)
-
         # 确保前 lookback 天的索引有效
         obv_start = max(0, i - lookback + 1)
         recent_obv = obv[obv_start : i + 1]
@@ -111,21 +106,27 @@ def _signal_obv(closes: list[float], volumes: list[float], params: dict) -> list
         # OBV 趋势方向
         half = max(1, lookback // 2)
         obv_half_start = max(0, i - half + 1)
-        obv_recent_avg = sum(obv[obv_half_start : i + 1]) / (i - obv_half_start + 1)
         obv_prior_start = max(0, i - lookback + 1)
-        obv_prior_avg = sum(obv[obv_prior_start:obv_half_start]) / max(
-            1, obv_half_start - obv_prior_start
-        )
+        recent_obv = obv[obv_half_start : i + 1]
+        prior_obv = obv[obv_prior_start:obv_half_start]
+        obv_recent_avg = sum(recent_obv) / len(recent_obv)
+        obv_prior_avg = sum(prior_obv) / len(prior_obv) if prior_obv else obv_recent_avg
         obv_up = obv_recent_avg > obv_prior_avg
+        # 2026-12-17 修复：底部/顶部背离须按「OBV 是否创新低/新高」判定；
+        # 原买入条件写 not obv_up（OBV 同步走弱，方向相反），无法表达底部背离。
+        obv_no_new_high = bool(prior_obv) and max(recent_obv) <= max(prior_obv)
+        obv_no_new_low = bool(prior_obv) and min(recent_obv) >= min(prior_obv)
 
         # 成交量确认
         vol_surge = False
         if i >= obv_period and vol_ma[i] > 0:
             vol_surge = volumes[i] > vol_ma[i] * vol_surge_mult
 
-        # 价格位置
-        at_high = recent_high > 0 and closes[i] >= recent_high * 0.98
-        at_low = recent_low > 0 and closes[i] <= recent_low * 1.02
+        # 价格位置：背离要求价格真正创出前窗新低/新高（原 at_low/at_high 2% 容差在
+        # 低波动横盘中几乎恒真，会把普通反弹当底部背离连续发 BUY）
+        prior_closes = closes[obv_prior_start:obv_half_start]
+        price_new_low = bool(prior_closes) and closes[i] < min(prior_closes)
+        price_new_high = bool(prior_closes) and closes[i] > max(prior_closes)
 
         # 价格趋势
         price_recent = sum(closes[obv_half_start : i + 1]) / (i - obv_half_start + 1)
@@ -135,9 +136,13 @@ def _signal_obv(closes: list[float], volumes: list[float], params: dict) -> list
         price_up = price_recent > price_prior
 
         # 信号
-        if price_up and obv_up and vol_surge or at_low and not price_up and not obv_up:
+        if (price_up and obv_up and vol_surge) or (
+            price_new_low and not price_up and obv_up and obv_no_new_low
+        ):
             signals[i] = 1
-        elif at_high and price_up and not obv_up or not price_up and not obv_up and not vol_surge:
+        elif (price_new_high and price_up and not obv_up and obv_no_new_high) or (
+            not price_up and not obv_up and not vol_surge
+        ):
             signals[i] = -1
 
     return signals
