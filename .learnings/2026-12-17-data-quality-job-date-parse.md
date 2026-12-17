@@ -1,4 +1,4 @@
-# 数据质量定时任务日期解析失败被静默吞掉（2026-12-17）
+# 数据质量定时任务静默 no-op 与重复指标源（2026-12-17）
 
 ## 现象
 
@@ -8,17 +8,19 @@
    `str(latest_date)` 为 `'2026-12-16'`。
 2. 原代码 `datetime.strptime(str(latest_date), "%Y%m%d")` 必然 `ValueError`。
 3. 该异常被内层 `except Exception as metric_e` 以 **debug 级**记录（"非致命"），外层仍打印
-   "数据质量检查完成" → 任务实际唯一目的（更新 Prometheus 指标）每次都被静默跳过。
-4. 同时用 naive `datetime.now()` 计算新鲜度/落后天数，容器 TZ=UTC 在北京时间 0–8 点差一天。
+   "数据质量检查完成" → 任务唯一目的（更新 Prometheus 指标）每次都被静默跳过。
+4. 即使修复解析，该任务自建的简化评分公式（100 - days_behind*10 - null_count）也会覆盖
+   完整监控器 `DataQualityMonitor.run_check()`（每 5 分钟后台 run_loop + 交易日历/探活/完整性规则）
+   写入的准确指标 —— 属重复实现、口径冲突。
 
 ## 修复
 
-- 新增 `_coerce_trade_date()` 统一处理 date / datetime / `YYYYMMDD` / `YYYY-MM-DD`。
-- 新鲜度与 days_behind 改用 `shared.trading_calendar.to_beijing()`（CN_TZ）计算。
-- 内层指标更新异常由 debug 提升为 warning，避免再次静默。
+- `_job_data_quality_check` 直接委托 `services.data_quality.monitor.run_check()`，
+  不再自建 SQL/日期解析/指标写入；仅记录 overall_score 与 passed/total 日志。
+- 失败记录 error（保持任务不向调度器抛异常，与既有行为一致）。
+- 自建日期解析/指标更新代码随重复实现整体删除（避免双写指标源）。
 
 ## 回归判据（test_data_quality_job.py）
 
-- `_coerce_trade_date` 接受 `date`、`datetime`、`"20261216"`、`"2026-12-16"`，非法值抛 ValueError。
-- mock DB `MAX(trade_date)` 返回 `date(2026,12,16)`、null_count=2、当前北京时间 2026-12-17 12:00：
-  freshness 更新为 36h（129600s）、gap=2、score=88、online=1、anomaly inc(2)。
+- mock `monitor.run_check()` 返回 `{"overall_score": 95, "checks": [...]}` → 确认被 await 一次。
+- `monitor.run_check` 抛 RuntimeError → 任务捕获并记录「数据质量检查失败」，不向外抛出。
