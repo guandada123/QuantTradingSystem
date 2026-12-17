@@ -1429,3 +1429,34 @@ class TestWalkForwardGridAllFiltered:
         for w in r["windows"]:
             assert w["train_sharpe"] == 0.0
             _json.dumps(w, allow_nan=False)  # 修复前这里会 ValueError: -inf
+
+
+class TestWalkForwardWindowParamGuard:
+    """2026-12-17：窗口参数 <=0 必须被拒绝（step_days=0 原 ZeroDivisionError，负值 IndexError）"""
+
+    def test_invalid_window_params_return_error_dict(self, engine, mock_50_days):
+        for kwargs in (
+            {"train_days": 0},
+            {"test_days": 0},
+            {"step_days": 0},
+            {"step_days": -42},
+        ):
+            r = engine.walk_forward("000001.SZ", "ma-cross", **kwargs)
+            assert r.get("error"), f"{kwargs} 应返回 error"
+            assert r.get("windows") == []
+
+    def test_pydantic_rejects_nonpositive_window_params(self):
+        from api.backtest_v2.schemas import WalkForwardRequest
+
+        for field in ("train_days", "test_days", "step_days"):
+            for v in (0, -1):
+                try:
+                    WalkForwardRequest(
+                        ts_code="000001.SZ",
+                        start_date="2025-01-01",
+                        end_date="2026-01-01",
+                        **{field: v},
+                    )
+                    raise AssertionError(f"{field}={v} 应被拒绝")
+                except ValueError:
+                    pass

@@ -60,9 +60,12 @@ class BacktestRunRequest(BacktestRequestBase):
 class WalkForwardRequest(BacktestRequestBase):
     """Walk-Forward 请求参数"""
 
-    train_days: int = Field(default=126, description="训练期天数")
-    test_days: int = Field(default=42, description="测试期天数")
-    step_days: int = Field(default=42, description="滑动步长")
+    # 2026-12-17 修复：三个窗口参数原来无任何范围约束 → step_days=0 让
+    # walk_forward 抛 ZeroDivisionError、负值进 while 循环后 IndexError；
+    # API 只回笼统「执行失败」。加 gt=0 由 Pydantic 前置拒绝并给明确提示。
+    train_days: int = Field(default=126, gt=0, description="训练期天数")
+    test_days: int = Field(default=42, gt=0, description="测试期天数")
+    step_days: int = Field(default=42, gt=0, description="滑动步长")
     param_grid: dict[str, list] | None = Field(
         default=None, description="自定义参数搜索空间，不传则使用默认网格"
     )
