@@ -244,6 +244,7 @@ class EnhancedBacktestEngine(_DataPrepMixin, _SimulationMixin, _WalkForwardMixin
         # 4. 清仓 & 更新净值曲线
         t5 = time.monotonic()
         self._finalize_bt_positions(date_index, common_dates, benchmark_data)
+        self._sync_final_nav(date_index, common_dates)
 
         # 5. 构建回测结果
         bench_nav = self._calc_benchmark_nav(benchmark_data, common_dates)
