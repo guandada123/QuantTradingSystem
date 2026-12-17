@@ -147,6 +147,10 @@ def _cached_kdj(
 ) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
     """LRU 缓存的 KDJ 实现"""
     n = len(closes)
+    if period <= 0 or k_smooth <= 0 or d_smooth <= 0:
+        # 2026-12-17：period<=0 时 range(-1, n) 会取空切片 max() 抛 ValueError
+        empty = tuple(float("nan") for _ in range(n))
+        return empty, empty, empty
     k_vals: list[float] = [50.0] * n
     d_vals: list[float] = [50.0] * n
     j_vals: list[float] = [50.0] * n
