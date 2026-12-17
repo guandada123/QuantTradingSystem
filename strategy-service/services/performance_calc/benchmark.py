@@ -83,24 +83,30 @@ class _BenchmarkMixin(_PerformanceCalculatorContract):
             var_b = sum((bench_r[i] - avg_b) ** 2 for i in range(min_len)) / min_len
             result.beta = cov / var_b if var_b > 0 else 0.0
 
-            # Alpha (Jensen's Alpha)
-            bench_annual = (
-                (bench_nav[-1] ** (252.0 / max(len(bench_nav), 1))) - 1.0 if bench_nav else 0.0
-            )
-            result.alpha = result.annual_return - (
-                risk_free_rate + result.beta * (bench_annual - risk_free_rate)
-            )
+            # 2026-12-17 修复：基准缺失时 bench_nav 为 [1.0] * n（engine 无基准时的填充），
+            # vary_b == 0 表面看是"零波动基准"，但 alpha/IR 仍会算出
+            # annual_return - rf 与 annual_return / 0 类数值 —— 输出"无基准的 alpha"
+            # 属虚假指标。基准无波动（var_b == 0）时 beta/alpha/IR 一律 0。
+            if var_b > 0:
+                # Alpha (Jensen's Alpha)
+                bench_annual = (bench_nav[-1] ** (252.0 / max(len(bench_nav), 1))) - 1.0
+                result.alpha = result.annual_return - (
+                    risk_free_rate + result.beta * (bench_annual - risk_free_rate)
+                )
 
-            # Information Ratio
-            tracking_diff = [strat_r[i] - bench_r[i] for i in range(min_len)]
-            avg_td = sum(tracking_diff) / min_len
-            te_var = sum((td - avg_td) ** 2 for td in tracking_diff) / min_len
-            tracking_error = math.sqrt(te_var) * math.sqrt(252)
-            result.information_ratio = (
-                (result.annual_return - bench_annual) / tracking_error
-                if tracking_error > 0
-                else 0.0
-            )
+                # Information Ratio
+                tracking_diff = [strat_r[i] - bench_r[i] for i in range(min_len)]
+                avg_td = sum(tracking_diff) / min_len
+                te_var = sum((td - avg_td) ** 2 for td in tracking_diff) / min_len
+                tracking_error = math.sqrt(te_var) * math.sqrt(252)
+                result.information_ratio = (
+                    (result.annual_return - bench_annual) / tracking_error
+                    if tracking_error > 0
+                    else 0.0
+                )
+            else:
+                result.alpha = 0.0
+                result.information_ratio = 0.0
         else:
             result.beta = 0.0
             result.alpha = 0.0
