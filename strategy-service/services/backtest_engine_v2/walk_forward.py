@@ -86,6 +86,10 @@ class _WalkForwardMixin(_BacktestEngineContract):
                 ts_code, strategy, train_data, param_grid
             )
 
+            # 训练期最优参数的收益（2026-12-17 补：API 一直在读 train_return，但引擎
+            # 从未返回该字段 → 序列化时恒为 0）。用最优参数在训练期回测一次取得。
+            train_result = self._run_single(ts_code, strategy, train_data, best_params)
+
             # 测试期：用最优参数回测
             test_result = self._run_single(ts_code, strategy, test_data, best_params)
 
@@ -97,6 +101,7 @@ class _WalkForwardMixin(_BacktestEngineContract):
                     "test_end": test_data[-1]["trade_date"],
                     "best_params": best_params,
                     "train_sharpe": best_train_sharpe,
+                    "train_return": train_result.total_return,
                     "test_sharpe": test_result.sharpe_ratio,
                     "test_return": test_result.total_return,
                     "test_max_dd": test_result.max_drawdown,
@@ -196,6 +201,8 @@ class _WalkForwardMixin(_BacktestEngineContract):
 
         best_sharpe = -float("inf")
         best_params = {}
+        best_traded_sharpe = -float("inf")
+        best_traded_params = {}
 
         for combo in product(*values):
             params = dict(zip(keys, combo))
@@ -207,6 +214,15 @@ class _WalkForwardMixin(_BacktestEngineContract):
             if result.sharpe_ratio > best_sharpe:
                 best_sharpe = result.sharpe_ratio
                 best_params = params
+            # 2026-12-17 修复：零成交组合 sharpe=0.0 会盖过「真交易但亏钱」的组合
+            # （sharpe<0），导致 4/6 窗口选到"不交易"——样本外收益恒为 0。
+            # 有成交的组合优先；若全网格零成交，再回退到原始 best。
+            if result.total_trades > 0 and result.sharpe_ratio > best_traded_sharpe:
+                best_traded_sharpe = result.sharpe_ratio
+                best_traded_params = params
+
+        if best_traded_params:
+            best_params, best_sharpe = best_traded_params, best_traded_sharpe
 
         logger.info(
             "BacktestEngine: 网格搜索完成",
