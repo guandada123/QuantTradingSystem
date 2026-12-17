@@ -7,6 +7,26 @@ import math
 from .. import indicators
 
 # VBM — Volatility Breakout Momentum（v2.1 新增）
+
+
+def _ma_over_valid(series: list[float], period: int) -> list[float]:
+    """对序列中从首个非 NaN 起的有效段求 MA，NaN 前缀原样保留。
+
+    2026-12-17：ATR 预热期满 NaN；`calculate_ma` 的前缀和会被 NaN 污染 → 全 NaN。
+    这里只在有效段上滚动求均值，信号判断再用 isnan 守卫。
+    """
+    n = len(series)
+    if period <= 0:
+        return [float("nan")] * n
+    first = next((i for i, v in enumerate(series) if not math.isnan(v)), n)
+    if n - first < period:
+        return [float("nan")] * n
+    out = [float("nan")] * n
+    valid_ma = indicators.calculate_ma(series[first:], period)
+    out[first:] = valid_ma
+    return out
+
+
 _VBM_DEFAULT = {
     "roc_period": 5,
     "vol_lookback": 20,
@@ -34,21 +54,14 @@ def _signal_vbm(
     signals: list[int] = [0] * n
     if n <= max(lookback, vol_lookback, atr_period) + 5:
         return signals
-    tr_values = [0.0] * n
-    for k in range(1, n):
-        tr_values[k] = max(
-            highs[k] - lows[k], abs(highs[k] - closes[k - 1]), abs(lows[k] - closes[k - 1])
-        )
-    atr = [0.0] * n
-    if n > atr_period:
-        atr[atr_period] = sum(tr_values[1 : atr_period + 1]) / atr_period
-        for k in range(atr_period + 1, n):
-            atr[k] = (atr[k - 1] * (atr_period - 1) + tr_values[k]) / atr_period
+    atr = indicators.calculate_atr(highs, lows, closes, atr_period)
     vol_ma = indicators.calculate_volume_ma(volumes, vol_lookback)
     rsi = indicators.calculate_rsi(closes, atr_period)
-    atr_ma = indicators.calculate_ma(atr, vol_lookback)
+    atr_ma = _ma_over_valid(atr, vol_lookback)
     start = max(lookback, vol_lookback, atr_period)
     for i in range(start, n):
+        if any(math.isnan(x) for x in [atr[i], atr_ma[i], vol_ma[i], rsi[i]]):
+            continue
         roc = (
             (closes[i] - closes[i - lookback]) / closes[i - lookback]
             if closes[i - lookback] > 0
@@ -138,21 +151,11 @@ def _signal_vpb(
     # 成交量均线
     vol_ma = indicators.calculate_volume_ma(volumes, event_lookback)
 
-    # ATR (Average True Range)
-    tr_values = [0.0] * n
-    for k in range(1, n):
-        tr_values[k] = max(
-            highs[k] - lows[k], abs(highs[k] - closes[k - 1]), abs(lows[k] - closes[k - 1])
-        )
-    atr = [0.0] * n
-    atr_period = 14
-    if n > atr_period:
-        atr[atr_period] = sum(tr_values[1 : atr_period + 1]) / atr_period
-        for k in range(atr_period + 1, n):
-            atr[k] = (atr[k - 1] * (atr_period - 1) + tr_values[k]) / atr_period
+    # ATR (Average True Range) — 共享 canonical 实现，预热期为 NaN（不再填 0）
+    atr = indicators.calculate_atr(highs, lows, closes, 14)
 
     # ATR 均线（用于波动率事件检测）
-    atr_ma = indicators.calculate_ma(atr, event_lookback)
+    atr_ma = _ma_over_valid(atr, event_lookback)
 
     # RSI 与 closes 等长（calculate_rsi 已修复对齐，无需补 NaN）
     rsi_values = list(indicators.calculate_rsi(closes, 14))

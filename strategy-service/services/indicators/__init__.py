@@ -7,6 +7,7 @@ Supported indicators:
 - calculate_ma: 简单移动平均线（前缀和 O(n) 加速）
 - calculate_volume_ma: 成交量移动平均线
 - calculate_bollinger: 布林带（中轨/上轨/下轨）
+- calculate_atr: 平均真实波幅（Wilder 平滑）
 - calculate_rsi: RSI 相对强弱指标（Wilder 平滑法）
 - calculate_macd: MACD 指标（DIF / DEA / 柱状线）
 - calculate_kdj: KDJ 随机指标（K / D / J 三线）
@@ -15,7 +16,7 @@ Supported indicators:
 
 实现拆分至：
 - ma.py：calculate_ma / calculate_volume_ma（及 _cached_ma / _cached_volume_ma）
-- volatility.py：calculate_bollinger（及 _cached_bollinger）
+- volatility.py：calculate_bollinger（及 _cached_bollinger）/ calculate_atr
 - momentum.py：calculate_rsi / calculate_macd / calculate_kdj（及对应 _cached_*）
 - trend.py：calculate_adx（及 _cached_adx）
 - volume.py：calculate_obv（及 _cached_obv，复用 ma._cached_ma）
@@ -35,7 +36,7 @@ from .momentum import (
     calculate_rsi,
 )
 from .trend import _cached_adx, calculate_adx
-from .volatility import _cached_bollinger, calculate_bollinger
+from .volatility import _cached_bollinger, calculate_atr, calculate_bollinger
 from .volume import _cached_obv, calculate_obv
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "_cached_rsi",
     "_cached_volume_ma",
     "calculate_adx",
+    "calculate_atr",
     "calculate_bollinger",
     "calculate_kdj",
     "calculate_ma",

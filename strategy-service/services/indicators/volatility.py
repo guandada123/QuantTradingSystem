@@ -1,4 +1,4 @@
-"""技术指标 — 波动类：布林带（Bollinger Bands）。"""
+"""技术指标 — 波动类：布林带（Bollinger Bands）与 ATR（平均真实波幅）。"""
 
 from __future__ import annotations
 
@@ -67,3 +67,50 @@ def _cached_bollinger(
         lower.append(sma - std_mult * std)
 
     return tuple(middle), tuple(upper), tuple(lower)
+
+
+# ============================================================
+# ATR — 平均真实波幅（Wilder 平滑）
+# ============================================================
+
+
+def calculate_atr(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    period: int = 14,
+) -> list[float]:
+    """计算 ATR（Average True Range，Wilder 平滑法）
+
+    Args:
+        highs: 最高价序列
+        lows: 最低价序列
+        closes: 收盘价序列
+        period: 周期，默认 14
+
+    Returns:
+        ATR 列表，前 period 个值为 NaN（数据不足时返回等长全 NaN）
+
+    2026-12-17 新增：原 VBM/VPB 两个策略各写一份 ATR 且预热期填 0.0。
+    这些 0 被 `calculate_ma(atr, ...)` 平均进 atr_ma → 窗口内 atr_ma 被系统性
+    压低，`atr > atr_ma` 在预热期恒真 = 无波动扩张也会触发「波动率扩张事件」。
+    统一为 canonical 实现，预热期显式 NaN，均线只在有效段上计算。
+    """
+    n = min(len(highs), len(lows), len(closes))
+    nan = float("nan")
+    if period <= 0 or n <= period:
+        return [nan] * n
+
+    tr = [0.0] * n
+    for k in range(1, n):
+        tr[k] = max(
+            highs[k] - lows[k],
+            abs(highs[k] - closes[k - 1]),
+            abs(lows[k] - closes[k - 1]),
+        )
+
+    atr: list[float] = [nan] * n
+    atr[period] = sum(tr[1 : period + 1]) / period
+    for k in range(period + 1, n):
+        atr[k] = (atr[k - 1] * (period - 1) + tr[k]) / period
+    return atr
