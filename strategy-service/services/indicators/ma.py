@@ -29,6 +29,10 @@ def _cached_ma(prices: tuple[float, ...], period: int) -> tuple[float, ...]:
     n = len(prices)
     if period <= 0:
         return ()
+    if n < period:
+        # 2026-12-17 修复：短输入原返回 period-1 个 NaN（可能比输入还长），
+        # 与「输出与输入等长、前 period-1 位为 NaN」契约不一致。
+        return tuple(float("nan") for _ in range(n))
 
     ma: list[float] = [float("nan")] * (period - 1)
 
@@ -67,6 +71,8 @@ def _cached_volume_ma(volumes: tuple[float, ...], period: int) -> tuple[float, .
     n = len(volumes)
     if period <= 0:
         return ()
+    if n < period:
+        return tuple(float("nan") for _ in range(n))
 
     result: list[float] = [float("nan")] * (period - 1)
 
