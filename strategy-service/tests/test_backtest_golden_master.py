@@ -163,12 +163,18 @@ def test_multi_strategy_golden_master_values():
     2026-12-17 口径修正（显式更新金标）：`calculate_rsi` 原返回 n-1 个值且索引 i
     使用了 i+1 日涨跌（未来函数）→ 修复为与 closes 等长且当日对齐，rsi 策略信号
     按真实当日 RSI 重算，因此多策略合计数值较旧金标发生变化（非实现漂移）。
+
+    2026-12-17 二次口径修正（显式更新金标）：期末强制清仓在最后一日模拟之后执行，
+    此前未把清仓成本（滑点/印花税/佣金）回写到最后一日净值 → `total_return`
+    只反映清仓前市值。修复为 `_sync_final_nav` 回写后 total_return 由
+    -0.04990751644749991 → -0.05046725280999986，max_drawdown 0.058897 → 0.059452
+    （ma-cross 单策略金标期末空仓，不受影响）。
     """
     r = _run(["ma-cross", "rsi"])
     assert r.total_trades == 4
     assert len(r.equity_curve) == 120
-    assert r.total_return == pytest.approx(-0.04990751644749991, rel=1e-9)
-    assert r.max_drawdown == pytest.approx(0.05889706945517712, rel=1e-9)
+    assert r.total_return == pytest.approx(-0.05046725280999986, rel=1e-9)
+    assert r.max_drawdown == pytest.approx(0.05945150972304616, rel=1e-9)
     assert r.win_rate == pytest.approx(0.25, rel=1e-9)
 
 

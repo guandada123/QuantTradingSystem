@@ -83,6 +83,28 @@ class _SimulationMixin(_BacktestEngineContract):
                 last_price = float(last_data[ts_code]["close"])
                 self._execute_sell(ts_code, last_price, last_date, force=True)
 
+    def _sync_final_nav(self, date_index: dict[str, dict[str, dict]], common_dates: list[str]):
+        """期末清仓后把最后一日净值回写为清仓后组合价值
+
+        2026-12-17 修复：`_finalize_bt_positions` 在最后一日模拟之后强制清仓，
+        滑点/佣金/印花税已扣现金并写入成交记录，但最后一条 daily_values 是清仓前
+        （按收盘价市值）记录的 → 收益曲线期末值高于清仓后真实现金（max_drawdown /
+        年化 / 夏普同样受影响）。这里以清仓后现金 + 剩余持仓市值重算最后一日。
+        """
+        if not common_dates or not self.daily_values:
+            return
+        last_date = common_dates[-1]
+        if self.daily_values[-1].get("date") != last_date:
+            return
+        last_data = date_index.get(last_date, {})
+        value = self.cash
+        for ts_code, pos in self.positions.items():
+            row = last_data.get(ts_code)
+            price = float(row["close"]) if row else float(pos["cost_price"])
+            value += pos["qty"] * price
+        self.daily_values[-1]["value"] = value
+        self.daily_values[-1]["nav"] = value / self.config.initial_cash
+
     def _enrich_equity_curve(self, bench_nav: list[float]):
         """补充净值曲线中的回撤和基准净值字段"""
         peak = 0.0
