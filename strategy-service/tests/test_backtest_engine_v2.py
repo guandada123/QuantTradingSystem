@@ -1382,3 +1382,50 @@ class TestWalkForwardOverlapGuard:
         for w in r["windows"]:
             expected *= 1 + w["test_return"]
         assert r["overall_test_return"] == pytest.approx(expected - 1.0, rel=1e-12)
+
+
+class TestWalkForwardGridAllFiltered:
+    """2026-12-17：网格全部被过滤（无合法组合）时不得返回 -inf（非法 JSON）"""
+
+    def test_grid_all_filtered_returns_zero_not_inf(self, engine, mock_50_days):
+        best_params, best_sharpe = engine._grid_search(
+            "000001.SZ", "ma-cross", mock_50_days[:40], {"ma_fast": [10], "ma_slow": [10]}
+        )
+        assert best_params == {}
+        assert best_sharpe == 0.0
+        assert math.isfinite(best_sharpe)
+
+    def test_walk_forward_all_filtered_window_strict_json_safe(self):
+        import json as _json
+
+        from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+        bars = []
+        px = 10000
+        for i in range(300):
+            px = max(500, int(px * (1 + ((i * 37) % 41 - 20) / 1000.0)))
+            bars.append(
+                {
+                    "trade_date": f"2024{(i // 28) + 1:02d}{(i % 28) + 1:02d}",
+                    "open": px / 100,
+                    "close": px / 100,
+                    "high": px / 100 + 0.15,
+                    "low": px / 100 - 0.15,
+                    "vol": 1_000_000,
+                }
+            )
+        cfg = BacktestConfig(ts_codes=["000001.SZ"], strategies=["ma-cross"], initial_cash=100000.0)
+        eng = EnhancedBacktestEngine(cfg)
+        eng.fetch_market_data = lambda ts, s, e: bars
+        r = eng.walk_forward(
+            "000001.SZ",
+            "ma-cross",
+            train_days=120,
+            test_days=90,
+            step_days=90,
+            param_grid={"ma_fast": [10], "ma_slow": [10]},
+        )
+        assert r["num_windows"] > 0
+        for w in r["windows"]:
+            assert w["train_sharpe"] == 0.0
+            _json.dumps(w, allow_nan=False)  # 修复前这里会 ValueError: -inf

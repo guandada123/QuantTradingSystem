@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from itertools import product
 
@@ -249,6 +250,14 @@ class _WalkForwardMixin(_BacktestEngineContract):
 
         if best_traded_params:
             best_params, best_sharpe = best_traded_params, best_traded_sharpe
+
+        # 2026-12-17 修复：网格全部被过滤（如 ma_fast>=ma_slow 全不合法）时循环一次
+        # 都不执行 → best_sharpe 仍是初始值 -inf，会写进 windows["train_sharpe"]
+        # 并经 API 序列化成非标准 JSON `-Infinity`（strict JSON 解析失败）。
+        # 同时把非有限值（nan/inf）归零：没有合法候选 = 「无最优 sharpe」= 0.0。
+        if not math.isfinite(best_sharpe):
+            best_sharpe = 0.0
+            best_params = {}
 
         logger.info(
             "BacktestEngine: 网格搜索完成",
