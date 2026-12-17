@@ -40,7 +40,13 @@ def _cached_adx(
     closes: tuple[float, ...],
     period: int = 14,
 ) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
-    n = len(closes)
+    n = min(len(highs), len(lows), len(closes))
+    nan = float("nan")
+    if period <= 0 or n < period * 2:
+        # 数据不足时不得越界访问 smooth_tr[period]（原实现 n<=period 会 IndexError）
+        empty = tuple(nan for _ in range(n))
+        return empty, empty, empty
+
     plus_di = [0.0] * n
     minus_di = [0.0] * n
     adx = [0.0] * n
@@ -68,22 +74,22 @@ def _cached_adx(
         else:
             minus_dm[i] = 0
 
-    # Wilder 平滑（类似 RSI 的平滑方法）
+    # Wilder 平滑（统一使用均值递推：A_t = (A_{t-1}*(p-1) + v_t) / p）
     smooth_tr = [0.0] * n
     smooth_plus_dm = [0.0] * n
     smooth_minus_dm = [0.0] * n
     dx = [0.0] * n
 
-    # 第一个平滑值用 SMA
     smooth_tr[period] = sum(tr[1 : period + 1]) / period
     smooth_plus_dm[period] = sum(plus_dm[1 : period + 1]) / period
     smooth_minus_dm[period] = sum(minus_dm[1 : period + 1]) / period
 
-    # Wilder 递推
+    # 2026-12-17 修复：原递推在均值种子上直接加原始 tr/dm（= x - x/p + v），
+    # 与 Wilder 均值递推不一致；正确为乘 (p-1)/p 后加 v/p。
     for i in range(period + 1, n):
-        smooth_tr[i] = smooth_tr[i - 1] - smooth_tr[i - 1] / period + tr[i]
-        smooth_plus_dm[i] = smooth_plus_dm[i - 1] - smooth_plus_dm[i - 1] / period + plus_dm[i]
-        smooth_minus_dm[i] = smooth_minus_dm[i - 1] - smooth_minus_dm[i - 1] / period + minus_dm[i]
+        smooth_tr[i] = (smooth_tr[i - 1] * (period - 1) + tr[i]) / period
+        smooth_plus_dm[i] = (smooth_plus_dm[i - 1] * (period - 1) + plus_dm[i]) / period
+        smooth_minus_dm[i] = (smooth_minus_dm[i - 1] * (period - 1) + minus_dm[i]) / period
 
     # +DI / -DI / DX
     for i in range(period, n):
@@ -94,15 +100,13 @@ def _cached_adx(
         if di_sum > 0:
             dx[i] = abs(plus_di[i] - minus_di[i]) / di_sum * 100
 
-    # ADX = Wilder 平滑 DX
+    # ADX = Wilder 平滑 DX：首个 ADX 为 dx[period..2*period-1] 的 period 个值均值；
+    # 原实现用了 dx[period:2p-1]（少最后一个、除数 period-1）并跳过 dx[2p-1]。
     adx_start = period * 2 - 1
-    if adx_start < n:
-        adx[adx_start] = sum(dx[period:adx_start]) / (period - 1)
-        for i in range(adx_start + 1, n):
-            adx[i] = adx[i - 1] - adx[i - 1] / period + dx[i] / period
+    adx[adx_start] = sum(dx[period : adx_start + 1]) / period
+    for i in range(adx_start + 1, n):
+        adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period
 
-    # NaN 标记
-    nan = float("nan")
     for i in range(min(adx_start, n)):
         plus_di[i] = nan
         minus_di[i] = nan
