@@ -155,12 +155,17 @@ def test_golden_master_carries_transaction_costs():
 
 
 def test_multi_strategy_golden_master_values():
-    """ma-cross + rsi 并行：多策略合并后的数值也必须稳定。"""
+    """ma-cross + rsi 并行：多策略合并后的数值也必须稳定。
+
+    2026-12-17 口径修正（显式更新金标）：`calculate_rsi` 原返回 n-1 个值且索引 i
+    使用了 i+1 日涨跌（未来函数）→ 修复为与 closes 等长且当日对齐，rsi 策略信号
+    按真实当日 RSI 重算，因此多策略合计数值较旧金标发生变化（非实现漂移）。
+    """
     r = _run(["ma-cross", "rsi"])
     assert r.total_trades == 4
     assert len(r.equity_curve) == 120
-    assert r.total_return == pytest.approx(-0.03742833011500002, rel=1e-9)
-    assert r.max_drawdown == pytest.approx(0.04653595826690869, rel=1e-9)
+    assert r.total_return == pytest.approx(-0.04990751644749991, rel=1e-9)
+    assert r.max_drawdown == pytest.approx(0.05889706945517712, rel=1e-9)
     assert r.win_rate == pytest.approx(0.25, rel=1e-9)
 
 

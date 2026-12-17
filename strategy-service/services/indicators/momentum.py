@@ -26,7 +26,7 @@ def calculate_rsi(prices: list[float], period: int = 14) -> list[float]:
 @functools.lru_cache(maxsize=256)
 def _cached_rsi(prices: tuple[float, ...], period: int = 14) -> tuple[float, ...]:
     """LRU 缓存的 RSI 实现"""
-    if len(prices) < period + 1:
+    if len(prices) < period + 1 or period <= 0:
         return tuple(50.0 for _ in prices)
 
     deltas = [prices[i] - prices[i - 1] for i in range(1, len(prices))]
@@ -38,18 +38,19 @@ def _cached_rsi(prices: tuple[float, ...], period: int = 14) -> tuple[float, ...
     avg_gain = sum(gains[:period]) / period
     avg_loss = sum(losses[:period]) / period
 
+    def _value(gain: float, loss: float) -> float:
+        if loss == 0:
+            return 50.0 if gain == 0 else 100.0
+        return 100.0 - (100.0 / (1 + gain / loss))
+
+    # 2026-12-17 修复：原循环从 gains[period] 起算且漏掉首个有效 RSI →
+    # 输出长度为 n-1，且索引 i 的值实际用了 i+1 日涨跌（信号出现未来函数）。
+    # 正确：索引 period 用前 period 个 delta 的初始均值；索引 i>period 用 deltas[i-1]。
+    rsi.append(_value(avg_gain, avg_loss))
     for i in range(period, len(deltas)):
         avg_gain = (avg_gain * (period - 1) + gains[i]) / period
         avg_loss = (avg_loss * (period - 1) + losses[i]) / period
-
-        if avg_loss == 0:
-            if avg_gain == 0:
-                rsi.append(50.0)  # 完全横盘 → RSI=50（中性）
-            else:
-                rsi.append(100.0)  # 纯上涨 → RSI=100
-        else:
-            rs = avg_gain / avg_loss
-            rsi.append(100.0 - (100.0 / (1 + rs)))
+        rsi.append(_value(avg_gain, avg_loss))
 
     return tuple(rsi)
 
