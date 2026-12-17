@@ -309,8 +309,10 @@ def _signal_vpb(
                 # 确认期内始终未跌破区间上轨 → 确认突破
                 min_price_since = min(lows[pidx : i + 1])
                 if min_price_since >= pprice * 0.98:  # 允许 2% 回踩
-                    signals[pidx] = 1  # 在突破日发出买入信号
-                    entry_day[pidx] = closes[pidx]
+                    # 2026-12-17 修复未来函数：确认结果只有第 i 日收盘后才可知，
+                    # 信号必须落在确认日 i（按 i 日价入场），不得回填到突破日 pidx。
+                    signals[i] = 1
+                    entry_day[i] = closes[i]
                 # 无论确认与否，移除该待办
                 continue
             new_pending.append((pidx, pprice))
