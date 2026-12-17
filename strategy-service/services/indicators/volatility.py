@@ -34,7 +34,8 @@ def _cached_bollinger(
     """LRU 缓存的布林带实现"""
     n = len(prices)
     if period <= 0:
-        return (), (), ()
+        empty_p = tuple(float("nan") for _ in range(n))
+        return empty_p, empty_p, empty_p
     if n < period:
         empty = tuple(float("nan") for _ in range(n))
         return empty, empty, empty
