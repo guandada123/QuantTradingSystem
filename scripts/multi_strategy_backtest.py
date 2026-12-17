@@ -6,16 +6,27 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 API_BASE = "http://localhost:8000/api/v1/backtest"
 
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日向前 365 天（YYYY-MM-DD）。"""
+    end = today or date.today()
+    return (end - timedelta(days=DEFAULT_LOOKBACK_DAYS)).isoformat(), end.isoformat()
+
+
+_DEFAULT_START, _DEFAULT_END = default_date_range()
+
 # 测试配置
 TEST_CONFIG = {
     "ts_code": "600519.SH",  # 贵州茅台
-    "start_date": "2025-01-01",
-    "end_date": "2026-06-13",
+    "start_date": _DEFAULT_START,
+    "end_date": _DEFAULT_END,
     "initial_cash": 1000000.0,
 }
 

@@ -86,16 +86,17 @@ INITIAL_CASH = 1000000.0
 def wait_for_service(url: str, max_retries: int = 15, interval: int = 2):
     """等待服务就绪"""
     print(f"⏳ 等待服务就绪: {url} ...")
+    last_error: Exception | None = None
     for _ in range(max_retries):
         try:
             with urllib.request.urlopen(url, timeout=3) as resp:
                 if resp.getcode() == 200:
                     print("✅ 服务就绪")
                     return True
-        except Exception:
-            pass
+        except Exception as e:
+            last_error = e
         time.sleep(interval)
-    print("❌ 服务未就绪")
+    print(f"❌ 服务未就绪: {url} (最后错误: {last_error})")
     return False
 
 

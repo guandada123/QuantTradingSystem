@@ -214,7 +214,8 @@ class MarketDataProvider:
                 if "~" not in text:
                     return None
                 parts = text.split("~")
-                if len(parts) > 32:
+                # parts[33]/parts[34] 为最高/最低价 → 至少需要 35 个字段（len > 34）
+                if len(parts) > 34:
                     return {
                         "price": float(parts[3]),
                         "prev_close": float(parts[4]),

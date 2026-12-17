@@ -9,7 +9,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 API_BASE = "http://localhost:8000/api/v1/backtest"
 
@@ -20,7 +20,16 @@ STOCKS = [
     {"ts_code": "002371.SZ", "name": "北方华创"},
 ]
 
-DATE_RANGE = ("2025-01-01", "2026-06-13")
+DEFAULT_LOOKBACK_DAYS = 365
+
+
+def default_date_range(today: date | None = None) -> tuple[str, str]:
+    """默认回测区间：截止当日向前 365 天（YYYY-MM-DD）。"""
+    end = today or date.today()
+    return (end - timedelta(days=DEFAULT_LOOKBACK_DAYS)).isoformat(), end.isoformat()
+
+
+DATE_RANGE = default_date_range()
 INITIAL_CASH = 1_000_000.0
 
 # VPB 参数 — 仅退出部分不同
