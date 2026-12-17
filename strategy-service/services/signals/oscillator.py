@@ -101,6 +101,10 @@ def _signal_bollinger(closes: list[float], params: dict) -> list[int]:
     for i in range(start, n):
         if any(math.isnan(x) for x in [middle[i], upper[i], lower[i], rsi_values[i]]):
             continue
+        # 零带宽（价格完全横盘/停牌回填）下轨=上轨=收盘价，"触上轨"恒真 → 每天发 SELL。
+        # 无波动即无均值回归可言，跳过。
+        if upper[i] - lower[i] <= 0:
+            continue
 
         # BUY: 跌破下轨 + RSI 超卖确认 + 刚突破
         if closes[i] <= lower[i] and rsi_values[i] < rsi_oversold and closes[i - 1] > lower[i - 1]:
