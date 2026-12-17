@@ -256,6 +256,10 @@ class _WalkForwardMixin(_BacktestEngineContract):
             params = get_stock_params(ts_code, strategy) or {}
 
         # 创建临时引擎实例避免污染主引擎状态
+        # 2026-12-17 修复：原只传 12 个字段，漏了 enable_suspend_guard / risk_free_rate /
+        # regime_* 6 项 → walk_forward 内部单窗口回测与主引擎 run() 同数据不同口径
+        # （实测主引擎 regime_filter=True：-0.0313 vs 临时引擎 -0.1126）。
+        # position_size / max_positions 仍按「单股全仓」语义覆盖。
         temp_config = BacktestConfig(
             ts_codes=[ts_code],
             strategies=[strategy],
@@ -267,9 +271,16 @@ class _WalkForwardMixin(_BacktestEngineContract):
             stamp_tax=self.config.stamp_tax,
             enable_t1=self.config.enable_t1,
             enable_limit=self.config.enable_limit,
+            enable_suspend_guard=self.config.enable_suspend_guard,
             benchmark=self.config.benchmark,
             position_size=1.0,  # 单只股票回测不限仓位
             max_positions=1,
+            risk_free_rate=self.config.risk_free_rate,
+            regime_filter=self.config.regime_filter,
+            regime_per_stock=self.config.regime_per_stock,
+            regime_ma_fast=self.config.regime_ma_fast,
+            regime_ma_slow=self.config.regime_ma_slow,
+            regime_adx_threshold=self.config.regime_adx_threshold,
         )
         from . import EnhancedBacktestEngine
 

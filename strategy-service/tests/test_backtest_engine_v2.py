@@ -1280,3 +1280,49 @@ class TestEdgeCases:
         result = engine.run(data=data, benchmark_data=[])
         assert isinstance(result, BacktestResult)
         assert result.total_trades >= 0
+
+
+class TestRunSingleConfigParity:
+    """2026-12-17：_run_single 的临时引擎必须继承主引擎的全部口径配置"""
+
+    def test_run_single_inherits_regime_filter(self, engine, mock_50_days):
+        from dataclasses import asdict
+
+        from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+        bars = []
+        for i, d in enumerate(mock_50_days):
+            bars.append(
+                {
+                    "trade_date": d["trade_date"],
+                    "open": d["open"],
+                    "close": d["close"],
+                    "high": d["high"],
+                    "low": d["low"],
+                    "vol": d["vol"],
+                }
+            )
+        cfg = BacktestConfig(
+            ts_codes=["000001.SZ"],
+            strategies=["ma-cross"],
+            initial_cash=100000.0,
+            regime_filter=True,
+        )
+        eng = EnhancedBacktestEngine(cfg)
+        single = eng._run_single("000001.SZ", "ma-cross", bars, {"ma_fast": 5, "ma_slow": 20})
+        # 与同配置 + 单股全仓的主引擎结果对齐
+        cfg2 = BacktestConfig(
+            ts_codes=["000001.SZ"],
+            strategies=["ma-cross"],
+            initial_cash=100000.0,
+            regime_filter=True,
+            position_size=1.0,
+            max_positions=1,
+        )
+        ref = EnhancedBacktestEngine(cfg2).run(
+            data={"000001.SZ": bars},
+            benchmark_data=[],
+            strategy_params={"ma-cross": {"ma_fast": 5, "ma_slow": 20}},
+        )
+        assert single.total_return == pytest.approx(ref.total_return, rel=1e-12)
+        assert asdict(eng.config) != asdict(BacktestConfig())
