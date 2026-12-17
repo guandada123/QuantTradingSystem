@@ -4,13 +4,32 @@
 > 权威内容是 `.learnings/*.md` 正文；本文件只是**派生视图**。
 > ⚠️ 手工维护的 `LEARNINGS.md` 里的**浓缩条目不在本表内**（它已停更，见其抬头说明）。
 > 🔴 标题里的 `→R<n>` 是**升级当日**的 MEMORY.md 规则序号，规则层此后多次增删（含 2026-10-26 同族合并 103→91 条），编号已不可靠 —— 2026-10-26 实测：指针所指规则与正文的词面重合中位数 0.00，仅 1/59 指中最佳匹配。**请按规则文本/关键词检索，勿按编号取规则。**
-> 生成时间：2026-12-15 18:12　｜　条目数：**23**
+> 生成时间：2026-12-18 00:11　｜　条目数：**42**
 
-- **按类型**：silent-failure×2　false-positive×1　false-negative / environment-boundary×1　（另有 19 条未标注该字段）
-- **按等级**：P1×2　P0×1　P2×1　🔴 数据完整性×1　（另有 18 条未标注该字段）
+- **按类型**：silent-failure×2　false-positive×1　false-negative / environment-boundary×1　（另有 38 条未标注该字段）
+- **按等级**：P1×2　P0×1　P2×1　🔴 数据完整性×1　（另有 37 条未标注该字段）
 
 | 日期 | 标题 | 等级 | 类型 | 状态 | 文件 |
 |---|---|---|---|---|---|
+| 2026-12-17 | Walk-Forward：零成交组合靠 sharpe=0 挤掉真交易组合，且 train_return 从未返回（2026-12-17） | — | — | — | `2026-12-17-wf-zero-trade-selected-and-train-return-missing.md` |
+| 2026-12-17 | Walk-Forward 窗口参数无范围校验 → step_days=0 除零 / 负值 IndexError（2026-12-17） | — | — | — | `2026-12-17-wf-window-param-zero-guard.md` |
+| 2026-12-17 | Walk-Forward 测试窗重叠 → overall_test_return 把重叠段重复计入（2026-12-17） | — | — | — | `2026-12-17-wf-overlap-test-windows.md` |
+| 2026-12-17 | Walk-Forward 网格全被过滤时返回 -inf → API 输出非法 JSON（2026-12-17） | — | — | — | `2026-12-17-wf-grid-all-filtered-inf.md` |
+| 2026-12-17 | VPB 持仓退出条件1「跌破前N日最低价」用含当日窗口 → 数学上不可达（2026-12-17） | — | — | — | `2026-12-17-vpb-exit-prev-window-low.md` |
+| 2026-12-17 | VPB 确认型突破回填信号导致未来函数（2026-12-17） | — | — | — | `2026-12-17-vpb-confirm-lookahead.md` |
+| 2026-12-17 | 回合盈亏漏扣买入佣金（2026-12-17） | — | — | — | `2026-12-17-trade-pnl-buy-commission.md` |
+| 2026-12-17 | `_run_single` 临时引擎漏传 8 个配置 → Walk-Forward 与主引擎口径漂移（2026-12-17） | — | — | — | `2026-12-17-run-single-drops-config.md` |
+| 2026-12-17 | RSI 指标长度少 1 与未来函数（2026-12-17） | — | — | — | `2026-12-17-rsi-indicator-lookahead.md` |
+| 2026-12-17 | OBV 底部背离条件方向写反（2026-12-17） | — | — | — | `2026-12-17-obv-divergence-sign.md` |
+| 2026-12-17 | period<=0 时各指标边界行为不一致，KDJ 直接崩溃（2026-12-17） | — | — | — | `2026-12-17-nonpositive-period-bounds.md` |
+| 2026-12-17 | 无基准数据仍输出 alpha / information_ratio（2026-12-17） | — | — | — | `2026-12-17-no-benchmark-fake-alpha.md` |
+| 2026-12-17 | 多策略同日信号「最后写入者胜」→ 结果依赖策略顺序（2026-12-17） | — | — | — | `2026-12-17-multi-strategy-signal-overwrite.md` |
+| 2026-12-17 | 短输入时 MA/Bollinger 返回长度大于输入（2026-12-17） | — | — | — | `2026-12-17-ma-short-input-length.md` |
+| 2026-12-17 | 期末强制清仓成本未回写最后一日净值（2026-12-17） | — | — | — | `2026-12-17-final-nav-missing-liquidation-cost.md` |
+| 2026-12-17 | 数据质量定时任务静默 no-op 与重复指标源（2026-12-17） | — | — | — | `2026-12-17-data-quality-job-date-parse.md` |
+| 2026-12-17 | 布林带零带宽 → 横盘段每根 K 线发 SELL（2026-12-17） | — | — | — | `2026-12-17-bollinger-zero-band-false-sell.md` |
+| 2026-12-17 | VBM/VPB 的 ATR 预热期填 0 → 无波动扩张也会判「波动率扩张事件」（2026-12-17） | — | — | — | `2026-12-17-atr-warmup-zeros-fake-vol-event.md` |
+| 2026-12-17 | ADX/DMI 实现口径错误与短数据越界（2026-12-17） | — | — | — | `2026-12-17-adx-wilder.md` |
 | 2026-12-15 | 回归测试隔离与风控查询副作用 | — | — | — | `2026-12-15-risk-query-side-effects.md` |
 | 2026-10-11 | ✅已升级(2026-10-11)→R75 —— 接线类静默失效三连 —— 对象式 import / 字段名不存在 / 无认证端口 | P1（功能从未执行、数据恒为 0、暴露面静默存在） | silent-failure（接线错误三种典型形态） | 均已修复 | `2026-10-11-wiring-silent-failure-trio.md` |
 | 2026-10-11 | ✅已升级(2026-10-11)→R70 —— 重建镜像 = 依赖漂移 → 静默降级 → **服务对着错误的库读写**（四层掩蔽） | P0（服务实际读写 SQLite 而非生产 PG；健康检查/接口全部"正常"） | silent-failure（依赖漂移 + 裸 except 降级 + 下游类型错） | 已修复（显式驱动 + 降级留证 + URL 归一化），并新增回归测试 | `2026-10-11-rebuild-image-drifts-to-wrong-database.md` |
