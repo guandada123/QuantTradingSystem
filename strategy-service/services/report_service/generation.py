@@ -121,7 +121,11 @@ class _GenerationMixin(_ReportServiceContract):
                     strat,
                     train_days=120,  # 半年训练（减少窗口计算量）
                     test_days=90,  # 08-04 方案A：一个半月→一季度(30天窗口信号稀疏致stability虚低,90天提升窗口内信号数)
-                    step_days=60,  # 步长≈3个月（≥测试窗口,数据383天可支撑2-3窗口）
+                    # 2026-12-17 修复：原 step_days=60 < test_days=90 → 测试窗彼此重叠 30 天，
+                    # 而 overall_test_return 是各窗收益连乘 → 重叠段被重复计入（实测 480 根：
+                    # 5 窗连乘 -0.1171，非重叠口径 -0.0697），wf_return 失真。
+                    # 步长须 ≥ 测试窗（注释原意也是 ≥），改为 90。
+                    step_days=90,  # 步长 = 测试窗（不重叠），数据 730 天窗口可支撑 4 个窗口
                     param_grid=get_daily_param_grid(strat),  # 精简网格（1-4 combos）
                 )
                 if wf.get("error"):
