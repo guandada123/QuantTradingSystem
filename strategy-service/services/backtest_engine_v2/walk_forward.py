@@ -58,6 +58,13 @@ class _WalkForwardMixin(_BacktestEngineContract):
             )
             return {"error": "无数据", "windows": []}
 
+        # 2026-12-17：测试窗重叠保护。step_days < test_days 时相邻测试期有交集，
+        # 而 overall_test_return 是逐窗收益连乘 → 重叠段被重复计入（同一段行情
+        # 算两次涨跌），实测 480 根数据：step=60/test=90 → -0.1171，
+        # step=90/test=90（不重叠）→ -0.0697。overlap=True 时改用「仅不重叠窗
+        # 连乘」的保守口径并显式标注，不再给出被放大的收益。
+        overlap = step_days < test_days
+
         if param_grid is None:
             param_grid = self._default_param_grid(strategy)
 
@@ -121,10 +128,24 @@ class _WalkForwardMixin(_BacktestEngineContract):
 
         # 汇总
         if windows:
-            overall_test_return = 1.0
+            # 重叠窗口保护：只取测试期互不重叠的子集算复合收益（跨窗口重叠段不再重复计）
             for w in windows:
+                w["overlaps_prev"] = bool(w.get("overlaps_prev", False))
+            if overlap:
+                used: list[dict] = []
+                for w in windows:
+                    w["overlaps_prev"] = False
+                    if used and w["test_start"] <= used[-1]["test_end"]:
+                        w["overlaps_prev"] = True
+                        continue
+                    used.append(w)
+            else:
+                used = windows
+            overall_test_return = 1.0
+            for w in used:
                 overall_test_return *= 1 + w["test_return"]
             overall_test_return -= 1.0
+            overall_window_count = len(used)
 
             # 过拟合比率
             ratios = []
@@ -135,6 +156,7 @@ class _WalkForwardMixin(_BacktestEngineContract):
         else:
             overall_test_return = 0.0
             overfit_ratio = 0.0
+            overall_window_count = 0
 
         duration_ms = (time.monotonic() - t0) * 1000
         logger.info(
@@ -142,6 +164,8 @@ class _WalkForwardMixin(_BacktestEngineContract):
             ts_code=ts_code,
             strategy=strategy,
             windows=len(windows),
+            overall_window_count=overall_window_count,
+            overlap=overlap,
             overall_test_return=round(overall_test_return, 4),
             overfit_ratio=round(overfit_ratio, 4),
             duration_ms=round(duration_ms, 1),
@@ -152,6 +176,8 @@ class _WalkForwardMixin(_BacktestEngineContract):
             "overall_test_return": overall_test_return,
             "overfit_ratio": overfit_ratio,
             "num_windows": len(windows),
+            "overlaps": overlap,
+            "overall_window_count": overall_window_count,
         }
 
     def _default_param_grid(self, strategy: str) -> dict[str, list]:

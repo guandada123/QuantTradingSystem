@@ -1326,3 +1326,59 @@ class TestRunSingleConfigParity:
         )
         assert single.total_return == pytest.approx(ref.total_return, rel=1e-12)
         assert asdict(eng.config) != asdict(BacktestConfig())
+
+
+class TestWalkForwardOverlapGuard:
+    """2026-12-17：step_days < test_days 时测试窗重叠，不得把重叠段重复计入 overall"""
+
+    def _engine(self):
+        from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+
+        bars = []
+        px = 10000
+        for i in range(480):
+            px = max(500, int(px * (1 + ((i * 37) % 41 - 20) / 1000.0)))
+            bars.append(
+                {
+                    "trade_date": f"2024{(i // 28) + 1:02d}{(i % 28) + 1:02d}",
+                    "open": px / 100,
+                    "close": px / 100,
+                    "high": px / 100 + 0.15,
+                    "low": px / 100 - 0.15,
+                    "vol": 1_000_000,
+                }
+            )
+        cfg = BacktestConfig(ts_codes=["000001.SZ"], strategies=["ma-cross"], initial_cash=100000.0)
+        eng = EnhancedBacktestEngine(cfg)
+        eng.fetch_market_data = lambda ts, s, e: bars
+        return eng
+
+    def test_overlapping_windows_flagged_and_deduplicated(self):
+        eng = self._engine()
+        grid = {"ma_fast": [5, 10], "ma_slow": [20, 30]}
+        r = eng.walk_forward(
+            "000001.SZ", "ma-cross", train_days=120, test_days=90, step_days=60, param_grid=grid
+        )
+        assert r["overlaps"] is True
+        assert r["num_windows"] > r["overall_window_count"]
+        assert any(w["overlaps_prev"] for w in r["windows"])
+        # overall 只由不重叠的子集连乘
+        used = [w for w in r["windows"] if not w["overlaps_prev"]]
+        expected = 1.0
+        for w in used:
+            expected *= 1 + w["test_return"]
+        assert r["overall_test_return"] == pytest.approx(expected - 1.0, rel=1e-12)
+
+    def test_non_overlapping_windows_unaffected(self):
+        eng = self._engine()
+        grid = {"ma_fast": [5, 10], "ma_slow": [20, 30]}
+        r = eng.walk_forward(
+            "000001.SZ", "ma-cross", train_days=120, test_days=90, step_days=90, param_grid=grid
+        )
+        assert r["overlaps"] is False
+        assert r["overall_window_count"] == r["num_windows"]
+        assert all(w["overlaps_prev"] is False for w in r["windows"])
+        expected = 1.0
+        for w in r["windows"]:
+            expected *= 1 + w["test_return"]
+        assert r["overall_test_return"] == pytest.approx(expected - 1.0, rel=1e-12)
