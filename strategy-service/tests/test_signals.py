@@ -1570,3 +1570,39 @@ class TestSignalVpb:
         volumes = [10000.0] * n
         result = _signal_vpb(closes, highs, lows, volumes, {})
         assert all(s in (-1, 0, 1) for s in result)
+
+    def test_held_position_break_prev_window_low_exits(self, base_params):
+        """持仓后跌破「前一日窗口最低价」应触发 SELL（2026-12-17 修复）。
+
+        修复前条件1 用 range_low_vals[i]（含当日窗口最低←当日 low ≤ 当日 close）比较，
+        数学上不可达（实测 3960 根 0 次命中）；改用前一日窗口后可达（246 次）。
+        本用例把其他退出全部放宽到不触发，隔离「仅条件1 可发 -1」——
+        修复前无 -1（可证伪），修复后有 -1。
+        """
+        p = dict(base_params)
+        # 隔离条件1：trailing_stop/take_profit set 0.99 means never? take_profit 0.99 不会在 -3% 触发
+        p["max_hold_days"] = 999
+        p["atr_mult_stop"] = 999.0
+        p["rsi_trend_exit"] = 999
+        p["trailing_stop_pct"] = 0.99
+        p["take_profit_pct"] = 0.99
+
+        closes, highs, lows, volumes = self._gen_consolidation(n=40)
+        closes.append(closes[-1] + 5)
+        highs.append(closes[-1] + 0.5)
+        lows.append(closes[-1] - 2)
+        volumes.append(30000)
+        closes.append(closes[-1] + 1)
+        highs.append(closes[-1] + 0.25)
+        lows.append(closes[-1] - 1.5)
+        volumes.append(20000)
+        sig = _signal_vpb(closes, highs, lows, volumes, p)
+        assert sig[41] == 1, "用例前提：确认日必须产生 BUY"
+
+        prev_window_low = min(lows[len(lows) - 15 :])
+        closes.append(prev_window_low - 3)
+        highs.append(prev_window_low - 2.5)
+        lows.append(prev_window_low - 4)
+        volumes.append(15000)
+        sig2 = _signal_vpb(closes, highs, lows, volumes, p)
+        assert sig2[42] == -1, "跌破前一日窗口最低价应触发 SELL"

@@ -241,7 +241,12 @@ def _signal_vpb(
         remove_entries = []
         for entry_idx, entry_price in list(entry_day.items()):
             # 条件1: 跌破前N日最低价（趋势反转）
-            if closes[i] <= range_low_vals[i]:
+            # 2026-12-17 修复：range_low_vals[i] 是含当日的窗口最低价，而 lows[i] <=
+            # closes[i]（当日收盘不可能低于当日最低），该判定在数学上不可达
+            # （实测 3960 根 0 次命中，改用前日窗口后 246 次）。与本函数底部
+            # 「跌破前N日最低价」同口径，改用前一日窗口 + 同款 0.1% 容差。
+            prev_window_low = range_low_vals[i - 1] if i > 0 else 0.0
+            if closes[i] < prev_window_low * 0.999:
                 signals[i] = -1
                 remove_entries.append(entry_idx)
                 continue
