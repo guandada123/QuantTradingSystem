@@ -54,6 +54,21 @@ class CompatClosePositionRequest(BaseModel):
     price: float
 
 
+def _execution_error(result: object) -> str | None:
+    """判断下单结果是否失败：失败返回错误文本，明确成功返回 None（fail-closed）。
+
+    execution-service 成功为 {"code": 0, "data": ...}；风控拦截为 {"code": -1, "message": ...}；
+    传输层失败为 execution_client 返回的 {"success": False, "error": ...}。
+    """
+    if not isinstance(result, dict):
+        return "execution-service 返回结构异常"
+    if result.get("success") is False:
+        return str(result.get("error") or "下单失败")
+    if result.get("code") == 0 or result.get("success") is True:
+        return None
+    return str(result.get("message") or result.get("error") or "下单响应缺少成功标识")
+
+
 @router.post("/signal-execute")
 async def execute_signal(req: SignalExecuteRequest):
     """Execute a trading signal by submitting order to execution-service"""
@@ -76,6 +91,7 @@ async def execute_signal(req: SignalExecuteRequest):
         strategy_name=req.strategy_name,
         source="AUTO",
     )
+    error = _execution_error(result)
 
     # 飞书告警：自动执行结果通知
     try:
@@ -83,7 +99,7 @@ async def execute_signal(req: SignalExecuteRequest):
 
         alert = get_alert_service(settings.FEISHU_WEBHOOK)
         if alert and alert.enabled:
-            if result.get("success") is False:
+            if error is not None:
                 # 执行失败告警
                 await alert.send_alert(
                     alert_type=AlertType.SYSTEM_ERROR,
@@ -94,7 +110,7 @@ async def execute_signal(req: SignalExecuteRequest):
                         f"**方向**: {req.direction}\n"
                         f"**价格**: ¥{req.price:.2f}\n"
                         f"**数量**: {req.quantity}\n"
-                        f"**错误**: {result.get('error', '未知错误')}"
+                        f"**错误**: {error}"
                     ),
                     data={"策略": req.strategy_name or "未指定", "账户": req.account_id},
                 )
@@ -117,6 +133,14 @@ async def execute_signal(req: SignalExecuteRequest):
     except Exception as alert_e:
         logger.warning(f"执行告警推送失败(非致命): {alert_e}")
 
+    if error is not None:
+        return {
+            "success": False,
+            "mode": "auto_execute",
+            "message": f"下单失败: {error}",
+            "error": error,
+            "execution_result": result,
+        }
     return {"success": True, "mode": "auto_execute", "execution_result": result}
 
 
@@ -206,8 +230,8 @@ async def get_execution_orders_v1(account_id: str = "REAL_001", limit: int = 50,
                 )
         return {"code": 0, "data": data}
     except Exception as e:
-        logger.warning(f"订单查询失败(非致命): {e}")
-        return {"code": 0, "data": []}
+        logger.warning(f"订单查询失败: {e}")
+        return {"code": -1, "message": f"订单查询失败: {e}", "data": []}
 
 
 @router.post("/v1/orders/submit")
