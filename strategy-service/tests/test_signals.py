@@ -232,6 +232,14 @@ class TestSignalBollinger:
         buy_indices = [i for i, s in enumerate(result) if s == 1]
         assert len(buy_indices) <= 1
 
+    def test_zero_width_band_no_signal(self, params):
+        """零带宽（价格完全横盘）：upper==lower==close → 不得每根 K 线发 SELL。
+
+        2026-12-17 修复：修复前 close >= upper 恒真，横盘段每天 -1。
+        """
+        result = _signal_bollinger([100.0] * 60, params)
+        assert all(s == 0 for s in result), f"横盘不应产生信号: {result}"
+
 
 # ============================================================
 # Combo VWM+BBR — 组合策略
