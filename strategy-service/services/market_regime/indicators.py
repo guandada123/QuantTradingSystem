@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 
 def _calc_sma(prices: list[float], period: int) -> list[float]:
     """简单移动平均（前缀和 O(n)）"""
@@ -20,55 +22,15 @@ def _calc_sma(prices: list[float], period: int) -> list[float]:
 def _calc_adx(
     highs: list[float], lows: list[float], closes: list[float], period: int = 14
 ) -> list[float]:
-    """计算 ADX（仅返回 ADX 值，用于趋势强度判定）"""
-    n = len(closes)
-    adx = [0.0] * n
-    if n < period * 2:
-        return adx
+    """计算 ADX（仅返回 ADX 值，用于趋势强度判定）。
 
-    tr = [0.0] * n
-    plus_dm = [0.0] * n
-    minus_dm = [0.0] * n
+    2026-12-17：改复用 services.indicators.trend.calculate_adx 单一实现（原轻量副本
+    同样存在 Wilder 递推口径错误且用滚动 SMA 代替 Wilder 平滑）；NaN 归一为 0.0。
+    """
+    from services.indicators.trend import calculate_adx
 
-    for i in range(1, n):
-        hl = highs[i] - lows[i]
-        hc = abs(highs[i] - closes[i - 1])
-        lc = abs(lows[i] - closes[i - 1])
-        tr[i] = max(hl, hc, lc)
-
-        up_move = highs[i] - highs[i - 1]
-        down_move = lows[i - 1] - lows[i]
-        plus_dm[i] = up_move if up_move > down_move and up_move > 0 else 0
-        minus_dm[i] = down_move if down_move > up_move and down_move > 0 else 0
-
-    # Wilder 平滑
-    smooth_tr = [0.0] * n
-    smooth_plus = [0.0] * n
-    smooth_minus = [0.0] * n
-    dx = [0.0] * n
-
-    smooth_tr[period] = sum(tr[1 : period + 1]) / period
-    smooth_plus[period] = sum(plus_dm[1 : period + 1]) / period
-    smooth_minus[period] = sum(minus_dm[1 : period + 1]) / period
-
-    for i in range(period + 1, n):
-        smooth_tr[i] = smooth_tr[i - 1] - smooth_tr[i - 1] / period + tr[i]
-        smooth_plus[i] = smooth_plus[i - 1] - smooth_plus[i - 1] / period + plus_dm[i]
-        smooth_minus[i] = smooth_minus[i - 1] - smooth_minus[i - 1] / period + minus_dm[i]
-
-    for i in range(period, n):
-        if smooth_tr[i] > 0:
-            pdi = (smooth_plus[i] / smooth_tr[i]) * 100
-            mdi = (smooth_minus[i] / smooth_tr[i]) * 100
-            di_sum = pdi + mdi
-            if di_sum > 0:
-                dx[i] = abs(pdi - mdi) / di_sum * 100
-
-    # ADX = SMA of DX
-    for i in range(period * 2 - 1, n):
-        adx[i] = sum(dx[i - period + 1 : i + 1]) / period
-
-    return adx
+    _, _, adx = calculate_adx(highs, lows, closes, period)
+    return [0.0 if math.isnan(v) else v for v in adx]
 
 
 def _calc_roc(prices: list[float], period: int = 20) -> list[float]:
