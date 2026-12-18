@@ -54,17 +54,40 @@ class CompatClosePositionRequest(BaseModel):
     price: float
 
 
+_REJECTED_ORDER_STATUSES = frozenset({"REJECTED", "CANCELLED", "CANCELED", "FAILED", "EXPIRED"})
+
+
 def _execution_error(result: object) -> str | None:
     """判断下单结果是否失败：失败返回错误文本，明确成功返回 None（fail-closed）。
 
-    execution-service 成功为 {"code": 0, "data": ...}；风控拦截为 {"code": -1, "message": ...}；
-    传输层失败为 execution_client 返回的 {"success": False, "error": ...}。
+    execution-service 提交订单返回 {"code": 0, "success": bool, "data": {...}}：
+      - data.status == "FILLED" 且 execution.success 不为 False → 成功；
+      - data.status == "REJECTED" 或 execution.success is False → 失败（不得当成功）；
+      - data 缺失、status 未知 → 失败（fail-closed）。
+    legacy 响应（无 code，只有 success=True）仍视为成功，保持旧客户端兼容。
     """
     if not isinstance(result, dict):
         return "execution-service 返回结构异常"
+    data = result.get("data") if isinstance(result.get("data"), dict) else None
+    execution = data.get("execution") if data and isinstance(data.get("execution"), dict) else None
+    exec_error = execution.get("error") if execution else None
     if result.get("success") is False:
-        return str(result.get("error") or "下单失败")
-    if result.get("code") == 0 or result.get("success") is True:
+        return str(result.get("error") or result.get("message") or exec_error or "下单失败")
+    if result.get("code") == 0:
+        if not data:
+            return "下单响应缺少订单数据"
+        execution_success = execution.get("success") if execution else None
+        status = str(data.get("status") or "").upper()
+        if status in _REJECTED_ORDER_STATUSES:
+            return str(exec_error or result.get("message") or f"订单被拒绝(status={status})")
+        if execution_success is False:
+            return str(
+                exec_error or result.get("message") or f"订单未成交(status={status or 'UNKNOWN'})"
+            )
+        if status == "FILLED":
+            return None
+        return f"下单响应缺少可确认的成交状态(status={status or 'missing'})"
+    if result.get("success") is True:
         return None
     return str(result.get("message") or result.get("error") or "下单响应缺少成功标识")
 
@@ -248,10 +271,14 @@ async def post_execution_order_submit_v1(req: CompatOrderSubmitRequest):
         source="MANUAL",
         trigger_price=req.trigger_price,
     )
-    if not isinstance(result, dict):
-        return {"code": -1, "message": "execution-service 返回结构异常", "data": None}
-    if result.get("success") is False:
-        return {"code": -1, "message": str(result.get("error") or "下单失败"), "data": None}
+    error = _execution_error(result)
+    if error is not None:
+        return {
+            "code": -1,
+            "success": False,
+            "message": error,
+            "data": result.get("data") if isinstance(result, dict) else None,
+        }
     return result
 
 

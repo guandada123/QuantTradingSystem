@@ -38,8 +38,50 @@ def override_auth():
 def test_execution_error_helper():
     from api.execution import _execution_error
 
-    assert _execution_error({"code": 0, "data": {}}) is None
+    assert _execution_error({"code": 0, "data": {"status": "FILLED"}}) is None
+    assert (
+        _execution_error(
+            {
+                "code": 0,
+                "success": True,
+                "data": {"status": "FILLED", "execution": {"success": True}},
+            }
+        )
+        is None
+    )
     assert _execution_error({"success": True}) is None
+    assert _execution_error({"code": 0, "data": {}}) == "下单响应缺少订单数据"
+    assert _execution_error({"code": 0}) == "下单响应缺少订单数据"
+    assert (
+        _execution_error(
+            {
+                "code": 0,
+                "data": {
+                    "status": "REJECTED",
+                    "execution": {"success": False, "error": "资金不足"},
+                },
+            }
+        )
+        == "资金不足"
+    )
+    assert (
+        _execution_error(
+            {"code": 0, "data": {"status": "REJECTED", "execution": {"success": False}}}
+        )
+        == "订单被拒绝(status=REJECTED)"
+    )
+    assert (
+        _execution_error({"code": 0, "data": {"status": "FILLED", "execution": {"success": False}}})
+        == "订单未成交(status=FILLED)"
+    )
+    assert (
+        _execution_error({"code": 0, "success": True, "data": {"status": "REJECTED"}})
+        == "订单被拒绝(status=REJECTED)"
+    )
+    assert (
+        _execution_error({"code": 0, "data": {"order_id": "X"}})
+        == "下单响应缺少可确认的成交状态(status=missing)"
+    )
     assert _execution_error({"code": -1, "message": "风控拦截"}) == "风控拦截"
     assert (
         _execution_error({"success": False, "error": "Connection refused"}) == "Connection refused"
@@ -91,6 +133,48 @@ def test_signal_execute_transport_failure_returns_false():
     body = resp.json()
     assert body["success"] is False
     assert body["error"] == "Connection refused"
+
+
+def test_signal_execute_rejected_payload_is_failure_and_warns():
+    resp, alert = _post_signal(
+        {
+            "code": 0,
+            "success": False,
+            "data": {
+                "order_id": "REJ1",
+                "status": "REJECTED",
+                "execution": {"success": False, "error": "资金不足"},
+            },
+        }
+    )
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"] == "资金不足"
+    assert "下单失败" in body["message"]
+    alert.send_alert.assert_awaited_once()
+    assert alert.send_alert.await_args.kwargs["title"].startswith("信号执行失败")
+
+
+def test_signal_execute_rejected_without_error_text_still_warns():
+    resp, alert = _post_signal(
+        {
+            "code": 0,
+            "data": {"order_id": "REJ2", "status": "REJECTED", "execution": {"success": False}},
+        }
+    )
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"] == "订单被拒绝(status=REJECTED)"
+    assert alert.send_alert.await_args.kwargs["title"].startswith("信号执行失败")
+
+
+def test_signal_execute_empty_data_is_failure():
+    resp, alert = _post_signal({"code": 0, "data": {}})
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"] == "下单响应缺少订单数据"
+    alert.send_alert.assert_awaited_once()
+    assert alert.send_alert.await_args.kwargs["title"].startswith("信号执行失败")
 
 
 def test_orders_compat_db_error_returns_code_minus_one():
