@@ -4,6 +4,8 @@ import logging
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from services.backtest_semantics import ENGINE_SEMANTICS_VERSION
+
 from .constants import DEFAULT_STRATEGIES
 from .contracts import _ReportServiceContract
 
@@ -240,6 +242,7 @@ class _GenerationMixin(_ReportServiceContract):
             "best_sharpe": top_strategies[0]["sharpe"] if top_strategies else 0,
             "wf_candidates": len(wf_candidates),
             "wf_passed": wf_passed,
+            "engine_semantics_version": ENGINE_SEMANTICS_VERSION,
         }
 
         return {

@@ -162,6 +162,33 @@ def get_stock_params(ts_code: str, strategy: str = "vwm") -> dict | None:
     return None
 
 
+_STOCK_PARAMS_MANIFEST_PATH = Path(__file__).parent / "stock_params_manifest.json"
+
+
+def _load_stock_params_manifest() -> dict:
+    """读取个股最优参数来源/失效清单（A5）；缺失或损坏时返回空 dict（fail-closed）。"""
+    try:
+        manifest: dict = json.loads(_STOCK_PARAMS_MANIFEST_PATH.read_text(encoding="utf-8"))
+        return manifest if isinstance(manifest, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def get_stock_params_status() -> dict:
+    """个股最优参数的状态与来源信息（A5）。
+
+    manifest 缺失/损坏时回落为 legacy_unverified，不允许静默当作已验证参数。
+    """
+    manifest = _load_stock_params_manifest()
+    return {
+        "status": manifest.get("status", "legacy_unverified"),
+        "semantics_version": manifest.get("semantics_version", "unknown"),
+        "invalid_reason": manifest.get("invalid_reason", "manifest_missing"),
+        "optimizer_script": manifest.get("optimizer_script"),
+        "files": manifest.get("files", {}),
+    }
+
+
 def get_default_param_grid(strategy: str) -> dict[str, list]:
     """获取指定策略的默认参数搜索空间
 

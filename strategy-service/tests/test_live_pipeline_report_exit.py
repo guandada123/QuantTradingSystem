@@ -235,3 +235,10 @@ def test_generate_report_realtime_coverage_only_counts_requested_codes():
     assert report["realtime_missing_codes"] == ["000002.SZ"]
     assert report["as_of"] == "2026-12-18T10:00:00"
     assert report["realtime_status"] == "partial"
+
+
+def test_generate_report_warns_about_legacy_stock_params():
+    report = live.generate_report(
+        [_stock("000001.SZ")], {"000001.SZ": _live_combo(0)}, FRESH_SNAPSHOT
+    )
+    assert any("legacy_unverified" in w and "stock_vwm_params" in w for w in report["warnings"])

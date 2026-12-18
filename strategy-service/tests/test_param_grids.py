@@ -159,3 +159,39 @@ class TestGetDefaultParamGrid:
         """未知策略返回空字典"""
         grid = get_default_param_grid("nonexistent")
         assert grid == {}
+
+
+class TestStockParamsManifest:
+    """A5：个股最优参数来源清单与失效状态。"""
+
+    def test_manifest_matches_loaded_files(self):
+        import hashlib
+        import json
+
+        import services.param_grids as pg
+
+        manifest = json.loads(
+            (Path(pg.__file__).parent / "stock_params_manifest.json").read_text(encoding="utf-8")
+        )
+        assert manifest["status"] == "legacy_unverified"
+        assert manifest["optimizer_script"] is None
+        assert manifest["semantics_version"] == "2.0"
+        for meta in manifest["files"].values():
+            path = Path(pg.__file__).parent / meta["file"]
+            data = json.loads(path.read_text(encoding="utf-8"))
+            assert len(data) == meta["entries"]
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == meta["sha256"]
+
+    def test_get_stock_params_status_flags_legacy_and_fails_closed(self, monkeypatch):
+        import services.param_grids as pg
+
+        status = pg.get_stock_params_status()
+        assert status["status"] == "legacy_unverified"
+        assert status["semantics_version"] == "2.0"
+        assert status["files"]["vwm"]["entries"] == 22
+        assert status["files"]["bollinger"]["entries"] == 21
+
+        monkeypatch.setattr(pg, "_STOCK_PARAMS_MANIFEST_PATH", Path("/nonexistent/manifest.json"))
+        fallen = pg.get_stock_params_status()
+        assert fallen["status"] == "legacy_unverified"
+        assert fallen["invalid_reason"] == "manifest_missing"
