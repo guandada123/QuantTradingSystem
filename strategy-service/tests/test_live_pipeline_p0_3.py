@@ -276,7 +276,9 @@ def test_fetch_realtime_quotes_uses_bj_prefix(monkeypatch):
     assert "bj920002" in captured[0]
 
 
-def _tencent_quote_line(symbol: str, name: str, code: str, price: str = "1338.97") -> str:
+def _tencent_quote_line(
+    symbol: str, name: str, code: str, price: str = "1338.97", quote_time: str = "20261218131000"
+) -> str:
     """构造腾讯行情原始行：v_<symbol>="1~name~code~price~..."（payload 第 0 段是类型标志 1）。"""
     fields = ["0"] * 45
     fields[0] = "1"
@@ -288,6 +290,7 @@ def _tencent_quote_line(symbol: str, name: str, code: str, price: str = "1338.97
     fields[6] = "1000"
     fields[9] = "1338.00"
     fields[10] = "1339.00"
+    fields[30] = quote_time
     fields[32] = "0.67"
     fields[33] = "1340.00"
     fields[34] = "1320.00"
@@ -316,6 +319,24 @@ def test_fetch_realtime_quotes_maps_by_line_prefix_not_fields0(monkeypatch):
     assert set(quotes) == {"600519.SH"}
     assert quotes["600519.SH"]["current_price"] == 1338.97
     assert quotes["600519.SH"]["name"] == "贵州茅台"
+    assert quotes["600519.SH"]["source_timestamp"] == "2026-12-18T13:10:00"
+
+
+def test_fetch_realtime_quotes_missing_source_time_is_none(monkeypatch):
+    body = _tencent_quote_line("sh600519", "贵州茅台", "600519", quote_time="").encode("gbk")
+    monkeypatch.setattr(live.urllib.request, "urlopen", lambda req, timeout=15: _QuoteResp(body))
+    quotes = live.fetch_realtime_quotes([{"ts_code": "600519.SH"}])
+    assert quotes["600519.SH"]["source_timestamp"] is None
+
+
+def test_parse_quote_source_time_handles_invalid_values():
+    assert live._parse_quote_source_time("20261218131000") == "2026-12-18T13:10:00"
+    assert live._parse_quote_source_time("20261218131000extra") == "2026-12-18T13:10:00"
+    assert live._parse_quote_source_time("") is None
+    assert live._parse_quote_source_time("0") is None
+    assert live._parse_quote_source_time(None) is None
+    assert live._parse_quote_source_time("20261332000000") is None
+    assert live._parse_quote_source_time("2026121813100x") is None
 
 
 def test_fetch_realtime_quotes_ignores_unrequested_symbol_and_empty_key(monkeypatch):

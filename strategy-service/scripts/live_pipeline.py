@@ -137,6 +137,19 @@ def _source_freshness(mtime: float | None) -> tuple[str, int | None]:
     return ("fresh" if age <= CLAW_SOURCE_MAX_AGE_SECONDS else "stale"), int(age)
 
 
+def _parse_quote_source_time(raw: object) -> str | None:
+    """腾讯行情 fields[30] 是源时间戳（交易所本地时间 YYYYMMDDHHMMSS）；缺失或非法返回 None。"""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if len(text) < 14 or not text[:14].isdigit():
+        return None
+    try:
+        return datetime.strptime(text[:14], "%Y%m%d%H%M%S").isoformat()
+    except ValueError:
+        return None
+
+
 def _read_claw_source(
     filename: str, validator: Callable[[object], bool], empty_value: _Payload
 ) -> tuple[_Payload, dict]:
@@ -315,6 +328,8 @@ def fetch_realtime_quotes(stocks: list[dict]) -> dict:
                             "change_pct": float(fields[32]) if fields[32] else 0,
                             "amount": float(fields[37]) if fields[37] else 0,
                             "timestamp": datetime.now().isoformat(),
+                            # 源时间戳（供应商 quoted time），与上面本地抓取时刻区分开
+                            "source_timestamp": _parse_quote_source_time(fields[30]),
                         }
                     except (IndexError, ValueError) as e:
                         logger.debug("批量行情行解析失败，跳过: %s", e)
@@ -443,12 +458,92 @@ def signal_to_action(sig: int) -> str:
     return {1: "BUY", -1: "SELL", 0: "HOLD"}.get(sig, "HOLD")
 
 
-def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = None) -> dict:
-    """生成结构化信号报告，现金与标的使用同一份输入快照。"""
+def _has_live_quote(realtime: object) -> bool:
+    """可用实时行情必须带正现价；空 dict / 0 / 非数值一律不算。"""
+    if not isinstance(realtime, dict) or not realtime:
+        return False
+    price = realtime.get("current_price")
+    if isinstance(price, bool):
+        return False
+    try:
+        return float(price) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _quote_source_time(realtime: object) -> str | None:
+    """取供应商源时间戳（ISO）；没有或不可解析返回 None。"""
+    if not isinstance(realtime, dict):
+        return None
+    raw = realtime.get("source_timestamp")
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return raw
+
+
+def _classify_signal(
+    realtime: object, source: str, snapshot: dict
+) -> tuple[str, bool, list[str], str | None]:
+    """fail-closed 标注：空 realtime → invalid；源陈旧或缺供应商时间戳 → 不可执行。"""
+    reasons: list[str] = []
+    live = _has_live_quote(realtime)
+    if not live:
+        reasons.append("realtime_missing")
+    as_of = _quote_source_time(realtime) if live else None
+    if live and as_of is None:
+        reasons.append("source_timestamp_missing")
+    sources = snapshot.get("sources")
+    source_status = sources.get(source) if isinstance(sources, dict) else None
+    if isinstance(source_status, dict) and source_status.get("freshness") == "stale":
+        reasons.append("source_stale")
+    signal_status = "valid" if live else "invalid"
+    return signal_status, not reasons, reasons, as_of
+
+
+def _stale_sources(stocks: list[dict], snapshot: dict) -> list[str]:
+    sources = snapshot.get("sources")
+    if not isinstance(sources, dict):
+        return []
+    stale = []
+    for source in sorted({s.get("source", "") for s in stocks}):
+        status = sources.get(source)
+        if isinstance(status, dict) and status.get("freshness") == "stale":
+            stale.append(source)
+    return stale
+
+
+def _latest_source_time(quote_map: dict, codes: list[str]) -> str | None:
+    latest: datetime | None = None
+    for ts in codes:
+        raw = _quote_source_time(quote_map.get(ts))
+        if raw is None:
+            continue
+        parsed = datetime.fromisoformat(raw)
+        if parsed.tzinfo is not None:
+            parsed = parsed.replace(tzinfo=None)
+        if latest is None or parsed > latest:
+            latest = parsed
+    return latest.isoformat() if latest is not None else None
+
+
+def generate_report(
+    stocks: list[dict], signals: dict, snapshot: dict | None = None, quotes: dict | None = None
+) -> dict:
+    """生成结构化信号报告，现金与标的使用同一份输入快照。
+
+    2026-12-18（A4）：保留既有键名与退出码契约，只增字段——每条信号补
+    signal_status / executable / invalid_reasons / as_of，报告级标出
+    realtime_status / realtime_missing_codes / warnings / as_of 与覆盖率统计。
+    """
     if snapshot is None:
         snapshot = read_claw_snapshot()
     buy_signals = []
     sell_signals = []
+    entries: list[dict] = []
     valid_count = 0
     total_cash = snapshot["portfolio"].get("cash", 0)
 
@@ -468,7 +563,12 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
 
         combo = sig_data.get("combo", {})
         action = signal_to_action(combo.get("signal", 0))
-
+        realtime = sig_data.get("realtime", {})
+        if not isinstance(realtime, dict):
+            realtime = {}
+        signal_status, executable, reasons, as_of = _classify_signal(
+            realtime, s.get("source", ""), snapshot
+        )
         entry = {
             "ts_code": ts,
             "name": s["name"],
@@ -477,19 +577,67 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
             "combo_confidence": abs(combo.get("signal", 0)),
             "vwm": sig_data.get("vwm", {}),
             "bbr": sig_data.get("bbr", {}),
-            "realtime": sig_data.get("realtime", {}),
+            "realtime": realtime,
+            "signal_status": signal_status,
+            "executable": executable,
+            "invalid_reasons": reasons,
+            "as_of": as_of,
         }
+        entries.append(entry)
 
         if action == "BUY":
             buy_signals.append(entry)
         elif action == "SELL":
             sell_signals.append(entry)
 
+    # 覆盖率只按本次请求的代码集合计（与报价字典取交集，忽略多出来的代码）
+    requested = {s["ts_code"] for s in stocks}
+    if quotes is None:
+        quote_map = {
+            code: sig.get("realtime")
+            for code, sig in signals.items()
+            if isinstance(sig, dict) and isinstance(sig.get("realtime"), dict)
+        }
+    else:
+        quote_map = quotes if isinstance(quotes, dict) else {}
+    covered_codes = sorted(code for code in requested if _has_live_quote(quote_map.get(code)))
+    missing_codes = sorted(requested - set(covered_codes))
+    total = len(requested)
+    covered = len(covered_codes)
+    if total == 0:
+        realtime_status = "unknown"
+    elif covered == 0:
+        realtime_status = "missing"
+    elif covered == total:
+        realtime_status = "ok"
+    else:
+        realtime_status = "partial"
+
+    executable_count = sum(1 for e in entries if e["executable"])
+    invalid_count = sum(1 for e in entries if e["signal_status"] == "invalid")
+    warnings: list[str] = []
+    if missing_codes:
+        preview = ",".join(missing_codes[:5]) + ("..." if len(missing_codes) > 5 else "")
+        warnings.append(
+            f"实时行情缺失：覆盖 {covered}/{total} 只（缺 {preview}），"
+            "缺失标的信号标为 invalid/不可执行"
+        )
+    for source in _stale_sources(stocks, snapshot):
+        status = (snapshot.get("sources") or {}).get(source) or {}
+        warnings.append(
+            f"上游数据源陈旧：{source} freshness=stale（age_seconds={status.get('age_seconds')}），"
+            "该来源信号标为不可执行"
+        )
+
     report = {
         "claw_sources": snapshot["sources"],
         "generated_at": datetime.now().isoformat(),
+        "as_of": _latest_source_time(quote_map, covered_codes),
         "trade_date": date.today().isoformat(),
         "market_status": "open" if 9 <= datetime.now().hour < 15 else "closed",
+        "realtime_status": realtime_status,
+        "realtime_missing_codes": missing_codes,
+        "warnings": warnings,
         "summary": {
             "total_stocks": len(stocks),
             "valid_signals": valid_count,
@@ -498,30 +646,37 @@ def generate_report(stocks: list[dict], signals: dict, snapshot: dict | None = N
             "sell_signals": len(sell_signals),
             "hold_signals": valid_count - len(buy_signals) - len(sell_signals),
             "portfolio_value": total_cash,
+            "realtime_quotes": covered,
+            "realtime_missing": len(missing_codes),
+            "realtime_coverage": round(covered / total, 4) if total else 0.0,
+            "executable_signals": executable_count,
+            "unexecutable_signals": valid_count - executable_count,
+            "invalid_signals": invalid_count,
         },
         "buy": buy_signals,
         "sell": sell_signals,
         "all": [
             {
-                "ts_code": s["ts_code"],
-                "name": s["name"],
-                "signal": signal_to_action(
-                    signals.get(s["ts_code"], {}).get("combo", {}).get("signal", 0)
-                ),
+                "ts_code": e["ts_code"],
+                "name": e["name"],
+                "signal": e["combo_signal"],
+                "signal_status": e["signal_status"],
+                "executable": e["executable"],
+                "as_of": e["as_of"],
             }
-            for s in stocks
-            if _valid_signal(s["ts_code"]) is not None
+            for e in entries
         ],
         "watchlist_only": [
             {
-                "ts_code": s["ts_code"],
-                "name": s["name"],
-                "signal": signal_to_action(
-                    signals.get(s["ts_code"], {}).get("combo", {}).get("signal", 0)
-                ),
+                "ts_code": e["ts_code"],
+                "name": e["name"],
+                "signal": e["combo_signal"],
+                "signal_status": e["signal_status"],
+                "executable": e["executable"],
+                "as_of": e["as_of"],
             }
-            for s in stocks
-            if s["source"] == "watchlist" and _valid_signal(s["ts_code"]) is not None
+            for e in entries
+            if e["source"] == "watchlist"
         ],
     }
     return report
@@ -610,8 +765,10 @@ def main() -> int:
             logger.info("  %s (%s): → %s", ts, s.get("name", ""), action)
 
     # 4. 生成报告
-    report = generate_report(stocks, signals, snapshot)
+    report = generate_report(stocks, signals, snapshot, quotes=quotes)
     summary = report["summary"]
+    for warning in report["warnings"]:
+        logger.warning("%s", warning)
 
     if summary["valid_signals"] == 0:
         # 全部标的无有效信号 = 行情/历史数据链路故障，不是「全市场 HOLD」；
