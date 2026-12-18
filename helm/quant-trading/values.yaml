@@ -16,15 +16,6 @@ global:
     app.kubernetes.io/managed-by: helm
 
 # ============================================================
-# 镜像版本
-# ============================================================
-images:
-  strategy: latest
-  execution: latest
-  aiScheduler: latest
-  dashboard: latest
-
-# ============================================================
 # 基础设施 — PostgreSQL (TimescaleDB)
 # ============================================================
 postgres:
@@ -213,7 +204,7 @@ strategyService:
   replicas: 2
   image:
     repository: strategy-service
-    tag: latest
+    tag: "0.3.0"
   service:
     port: 8000
     type: ClusterIP
@@ -247,7 +238,7 @@ executionService:
   replicas: 2
   image:
     repository: execution-service
-    tag: latest
+    tag: "0.3.0"
   service:
     port: 8001
     type: ClusterIP
@@ -277,7 +268,7 @@ aiScheduler:
   replicas: 2
   image:
     repository: ai-scheduler
-    tag: latest
+    tag: "0.3.0"
   service:
     port: 8002
     type: ClusterIP
@@ -312,7 +303,7 @@ dashboard:
   replicas: 2
   image:
     repository: dashboard
-    tag: latest
+    tag: "0.3.0"
   service:
     port: 80
     type: ClusterIP
