@@ -4,13 +4,14 @@
 > 权威内容是 `.learnings/*.md` 正文；本文件只是**派生视图**。
 > ⚠️ 手工维护的 `LEARNINGS.md` 里的**浓缩条目不在本表内**（它已停更，见其抬头说明）。
 > 🔴 标题里的 `→R<n>` 是**升级当日**的 MEMORY.md 规则序号，规则层此后多次增删（含 2026-10-26 同族合并 103→91 条），编号已不可靠 —— 2026-10-26 实测：指针所指规则与正文的词面重合中位数 0.00，仅 1/59 指中最佳匹配。**请按规则文本/关键词检索，勿按编号取规则。**
-> 生成时间：2026-12-18 09:13　｜　条目数：**44**
+> 生成时间：2026-12-18 18:12　｜　条目数：**45**
 
-- **按类型**：silent-failure×2　false-positive×1　false-negative / environment-boundary×1　（另有 40 条未标注该字段）
-- **按等级**：P1×2　P0×1　P2×1　🔴 数据完整性×1　（另有 39 条未标注该字段）
+- **按类型**：silent-failure×2　false-positive×1　false-negative / environment-boundary×1　（另有 41 条未标注该字段）
+- **按等级**：P1×2　P0×1　P2×1　🔴 数据完整性×1　（另有 40 条未标注该字段）
 
 | 日期 | 标题 | 等级 | 类型 | 状态 | 文件 |
 |---|---|---|---|---|---|
+| 2026-12-18 | 执行回执契约：拒单与空响应曾被判成功（2026-12-18） | — | — | — | `2026-12-18-execution-reply-contract.md` |
 | 2026-12-17 | Walk-Forward：零成交组合靠 sharpe=0 挤掉真交易组合，且 train_return 从未返回（2026-12-17） | — | — | — | `2026-12-17-wf-zero-trade-selected-and-train-return-missing.md` |
 | 2026-12-17 | Walk-Forward 窗口参数无范围校验 → step_days=0 除零 / 负值 IndexError（2026-12-17） | — | — | — | `2026-12-17-wf-window-param-zero-guard.md` |
 | 2026-12-17 | Walk-Forward 测试窗重叠 → overall_test_return 把重叠段重复计入（2026-12-17） | — | — | — | `2026-12-17-wf-overlap-test-windows.md` |
