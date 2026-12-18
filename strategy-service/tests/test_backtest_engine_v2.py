@@ -650,12 +650,13 @@ class TestExecution:
         assert "000001.SZ" in engine.positions  # 未卖出
         assert engine.cash == cash_before
 
-    def test_execute_sell_force(self, engine):
-        """强制卖出绕开T+1"""
+    def test_execute_sell_has_no_force_bypass(self, engine):
+        """A3：卖出路径不再提供 force 绕过 T+1（期末清仓同样受约束）"""
         engine.positions["000001.SZ"] = {"qty": 100, "cost_price": 10.0, "buy_date": "20240603"}
         engine.buy_date_map["000001.SZ"] = "20240603"
-        engine._execute_sell("000001.SZ", 10.5, "20240603", force=True)
-        assert "000001.SZ" not in engine.positions
+        with pytest.raises(TypeError):
+            engine._execute_sell("000001.SZ", 10.5, "20240603", force=True)
+        assert "000001.SZ" in engine.positions
 
     def test_execute_sell_not_held(self, engine):
         """不持仓不卖出"""

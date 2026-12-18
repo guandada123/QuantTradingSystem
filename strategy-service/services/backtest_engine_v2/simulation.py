@@ -83,7 +83,11 @@ class _SimulationMixin(_BacktestEngineContract):
                 if ts_code in day_data:
                     portfolio_value += pos["qty"] * float(day_data[ts_code]["close"])
                 else:
-                    portfolio_value += pos["qty"] * pos["cost_price"]
+                    # 当日无行情行：用最后一个可观测收盘价（没有历史时才退回成本价）
+                    last_close = prev_closes.get(ts_code)
+                    portfolio_value += pos["qty"] * (
+                        last_close if last_close is not None else pos["cost_price"]
+                    )
 
             self.daily_values.append(
                 {
@@ -99,15 +103,47 @@ class _SimulationMixin(_BacktestEngineContract):
         common_dates: list[str],
         benchmark_data: list[dict],
     ):
-        """清仓所有持仓"""
+        """期末清仓所有「可卖」持仓（不再绕过 T+1 / 停牌零量 / 跌停）。
+
+        2026-12-18（A3，修复 F2）：原实现在最后一日模拟后对全部持仓调用
+        `_execute_sell(..., force=True)`，无视 T+1、当日零成交（停牌）与跌停限制，
+        会产生当日买入当日卖出、停牌股按收盘价卖出、跌停价卖出等不可成交记录。
+        现改为：只有「最后一日有行情行、非停牌/零成交、未跌停、非当日买入」的持仓
+        才清仓；卖不出的持仓保留，由 `_sync_final_nav` 按末日可观测收盘价计量。
+        """
+        if not common_dates:
+            return
+        last_date = common_dates[-1]
+        last_data = date_index.get(last_date, {})
         for ts_code in list(self.positions.keys()):
-            if not common_dates:
-                continue
-            last_date = common_dates[-1]
-            last_data = date_index.get(last_date, {})
-            if ts_code in last_data:
-                last_price = float(last_data[ts_code]["close"])
-                self._execute_sell(ts_code, last_price, last_date, force=True)
+            row = last_data.get(ts_code)
+            if row is None:
+                continue  # 末日无行情行（停牌无行）→ 不可卖，保留持仓
+            if self._executor.check_suspended(float(row.get("vol", 0) or 0)):
+                continue  # 零成交/停牌 → 不可卖，保留持仓
+            last_price = float(row["close"])
+            prev_close = self._last_observable_close(ts_code, date_index, common_dates[:-1])
+            if prev_close is None:
+                prev_close = float(row.get("pre_close", last_price))
+            _, can_sell = self.check_limit(last_price, prev_close)
+            if not can_sell:
+                continue  # 收盘跌停 → 卖不出，保留持仓
+            if not self.check_t1(ts_code, last_date):
+                continue  # 当日买入受 T+1 限制 → 保留持仓
+            self._execute_sell(ts_code, last_price, last_date)
+
+    @staticmethod
+    def _last_observable_close(
+        ts_code: str,
+        date_index: dict[str, dict[str, dict]],
+        dates: list[str],
+    ) -> float | None:
+        """该标的在给定日期序列中最后一个可观测收盘价；没有任何行情行时返回 None。"""
+        for date in reversed(dates):
+            row = date_index.get(date, {}).get(ts_code)
+            if row is not None:
+                return float(row["close"])
+        return None
 
     def _sync_final_nav(self, date_index: dict[str, dict[str, dict]], common_dates: list[str]):
         """期末清仓后把最后一日净值回写为清仓后组合价值
@@ -116,6 +152,10 @@ class _SimulationMixin(_BacktestEngineContract):
         滑点/佣金/印花税已扣现金并写入成交记录，但最后一条 daily_values 是清仓前
         （按收盘价市值）记录的 → 收益曲线期末值高于清仓后真实现金（max_drawdown /
         年化 / 夏普同样受影响）。这里以清仓后现金 + 剩余持仓市值重算最后一日。
+
+        2026-12-18（A3）：末日无该标的行情行时，不再用 `cost_price` 兜底（成本价
+        不是可观测价）；改为回退到该标的最后一个可用收盘价，整个区间都无行情行
+        时才退回 `cost_price`。
         """
         if not common_dates or not self.daily_values:
             return
@@ -126,7 +166,12 @@ class _SimulationMixin(_BacktestEngineContract):
         value = self.cash
         for ts_code, pos in self.positions.items():
             row = last_data.get(ts_code)
-            price = float(row["close"]) if row else float(pos["cost_price"])
+            if row is not None:
+                price = float(row["close"])
+            else:
+                price = self._last_observable_close(ts_code, date_index, common_dates[:-1])
+                if price is None:
+                    price = float(pos["cost_price"])
             value += pos["qty"] * price
         self.daily_values[-1]["value"] = value
         self.daily_values[-1]["nav"] = value / self.config.initial_cash
@@ -198,20 +243,22 @@ class _SimulationMixin(_BacktestEngineContract):
             )
         )
 
-    def _execute_sell(self, ts_code: str, price: float, date: str, force: bool = False):
+    def _execute_sell(self, ts_code: str, price: float, date: str):
         """执行卖出操作
 
         Args:
             ts_code: 股票代码
             price: 当前价格
             date: 交易日期
-            force: 是否强制卖出（清仓时忽略T+1）
+
+        2026-12-18（A3）：移除 `force` 参数及 T+1 绕过，所有卖出路径（含期末清仓）
+        一律受 T+1 约束；清仓是否可卖由 `_finalize_bt_positions` 先判定。
         """
         if ts_code not in self.positions:
             return
 
         # T+1 检查
-        if not force and not self.check_t1(ts_code, date):
+        if not self.check_t1(ts_code, date):
             return
 
         pos = self.positions[ts_code]
