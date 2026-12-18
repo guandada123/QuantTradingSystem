@@ -32,12 +32,27 @@ from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
 N_BARS = 120
 
 
+def _trading_days(n: int) -> list[str]:
+    """合成交易日标签：从 2024-01-02 起只取工作日（不实现节假日日历）。"""
+    d = date(2024, 1, 2)
+    out: list[str] = []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.strftime("%Y%m%d"))
+        d += timedelta(days=1)
+    return out
+
+
 def _bars(n: int = N_BARS, seed: int = 12345) -> list[dict]:
     """确定性行情序列（整数 LCG，跨平台逐位一致）。
 
     价格用「分」做整数运算，最后才 /100 成浮点 —— 避免累乘浮点误差在不同平台分叉。
+
+    日期口径（2026-12-18，A2）：原按自然日递增会生成周六/周日 bar（如 20240309），
+    成交日落在周末。改为仅取工作日的合成交易日标签（未实现节假日日历）；
+    价格序列本身不变，数值漂移只来自 A2 成交时点修复。
     """
-    d0 = date(2024, 1, 2)
+    dates = _trading_days(n)
     x, px = seed, 10000
     out = []
     for i in range(n):
@@ -49,7 +64,7 @@ def _bars(n: int = N_BARS, seed: int = 12345) -> list[dict]:
         hi, lo = max(o, c) + 15, min(o, c) - 15
         out.append(
             {
-                "trade_date": (d0 + timedelta(days=i)).strftime("%Y%m%d"),
+                "trade_date": dates[i],
                 "open": o / 100,
                 "close": c / 100,
                 "high": hi / 100,
@@ -83,25 +98,30 @@ def _trade_tuples(result) -> list[tuple]:
 # 2026-12-17 口径修正（显式更新金标）：Sell 腿 pnl 原漏扣买入佣金（现金账已扣，
 # 单笔盈亏未扣，导致 win_rate/profit_factor 偏乐观）。修复后 profit_factor 与三笔
 # SELL pnl 更新；total_return / win_rate / total_trades 不变（非实现漂移）。
+#
+# 2026-12-18 口径修正（A2，显式更新金标）：修复 F1「信号日 close 成交」未来函数。
+# 原实现 signal[t] 当日收盘价成交；现改为 signal[t] → 下一根可交易 bar 开盘价成交。
+# 因此逐笔日期整体后移 1 个交易日，价格由信号日 close 改为次 bar open（滑点/佣金
+# 口径不变）。total_trades 仍为 3；数值变化全部来自成交时点修复，非实现漂移。
 MA_CROSS_GOLDEN = {
     "total_trades": 3,
-    "total_return": -0.0028579550499999717,
-    "annual_return": -0.005992272571640367,
-    "max_drawdown": 0.014863902125229917,
+    "total_return": -0.002844788084999883,
+    "annual_return": -0.005964708659196294,
+    "max_drawdown": 0.01721264256350517,
     "win_rate": 0.3333333333333333,
-    "profit_factor": 0.48553147519471657,
+    "profit_factor": 0.2095171375870022,
     "equity_len": 120,
-    "last_nav": 0.99714204495,
-    "last_value": 99714.204495,
+    "last_nav": 0.9971552119150001,
+    "last_value": 99715.52119150001,
 }
 
 MA_CROSS_TRADES = [
-    ("20240130", "BUY", 107.22712, 200, 0.0),
-    ("20240219", "SELL", 105.75413999999999, 200, -326.39589100000376),
-    ("20240227", "BUY", 107.99788999999998, 200, 0.0),
-    ("20240309", "SELL", 109.51038, 200, 269.72051050000664),
-    ("20240312", "BUY", 107.94783999999999, 200, 0.0),
-    ("20240313", "SELL", 106.96293, 200, -229.12012449999747),
+    ("20240212", "BUY", 106.90679999999999, 200, 0.0),
+    ("20240311", "SELL", 105.64425, 200, -284.26640249999764),
+    ("20240321", "BUY", 109.07896999999998, 200, 0.0),
+    ("20240405", "SELL", 109.62027, 200, 75.40098400000352),
+    ("20240410", "BUY", 108.15804999999999, 200, 0.0),
+    ("20240411", "SELL", 107.94194999999999, 200, -75.61338999999862),
 ]
 
 
@@ -116,7 +136,7 @@ def test_ma_cross_golden_master_values():
     assert r.win_rate == pytest.approx(MA_CROSS_GOLDEN["win_rate"], rel=1e-9)
     assert r.profit_factor == pytest.approx(MA_CROSS_GOLDEN["profit_factor"], rel=1e-9)
     last = r.equity_curve[-1]
-    assert last["date"] == "20240430"
+    assert last["date"] == "20240617"
     assert last["nav"] == pytest.approx(MA_CROSS_GOLDEN["last_nav"], rel=1e-9)
     assert last["value"] == pytest.approx(MA_CROSS_GOLDEN["last_value"], rel=1e-9)
 
@@ -169,12 +189,16 @@ def test_multi_strategy_golden_master_values():
     只反映清仓前市值。修复为 `_sync_final_nav` 回写后 total_return 由
     -0.04990751644749991 → -0.05046725280999986，max_drawdown 0.058897 → 0.059452
     （ma-cross 单策略金标期末空仓，不受影响）。
+
+    2026-12-18 口径修正（A2，显式更新金标）：成交时点由信号日 close 改为下一根
+    可交易 bar 开盘价成交；多策略合计 total_return → -0.04928262305249986，
+    max_drawdown → 0.05887545528077219，win_rate 0.25、total_trades 4 不变。
     """
     r = _run(["ma-cross", "rsi"])
     assert r.total_trades == 4
     assert len(r.equity_curve) == 120
-    assert r.total_return == pytest.approx(-0.05046725280999986, rel=1e-9)
-    assert r.max_drawdown == pytest.approx(0.05945150972304616, rel=1e-9)
+    assert r.total_return == pytest.approx(-0.04928262305249986, rel=1e-9)
+    assert r.max_drawdown == pytest.approx(0.05887545528077219, rel=1e-9)
     assert r.win_rate == pytest.approx(0.25, rel=1e-9)
 
 
