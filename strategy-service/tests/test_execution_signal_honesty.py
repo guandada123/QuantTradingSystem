@@ -183,3 +183,15 @@ def test_orders_compat_db_error_returns_code_minus_one():
     body = resp.json()
     assert body["code"] == -1
     assert "订单查询失败" in body["message"]
+
+
+def test_compose_auto_execute_defaults_false():
+    """docker-compose 不得把 AUTO_EXECUTE_SIGNALS 硬编码为 true（1-5 回归）。"""
+    from pathlib import Path
+
+    compose = Path(__file__).resolve().parents[2] / "docker-compose.yml"
+    if not compose.exists():
+        pytest.skip("docker-compose.yml not present in this test checkout")
+    text = compose.read_text(encoding="utf-8")
+    assert "- AUTO_EXECUTE_SIGNALS=${AUTO_EXECUTE_SIGNALS:-false}" in text
+    assert "- AUTO_EXECUTE_SIGNALS=true" not in text
