@@ -17,7 +17,7 @@ def _signal_combo_vwm_bbr(df_data: list[dict], params: dict) -> list[int]:
     合并规则：
       VWM 信号: +vwm_weight (BUY), -vwm_weight (SELL), 0 (HOLD)
       BBR BUY:  +bbr_weight
-      BBR SELL: -bbr_weight * bbr_sell_factor（默认 0.5，止盈信号弱于趋势信号）
+      BBR SELL: -bbr_weight * bbr_sell_factor（默认 0.3，止盈信号弱于趋势信号）
       BBR HOLD:  0
 
       Score = VWM + BBR
@@ -27,7 +27,9 @@ def _signal_combo_vwm_bbr(df_data: list[dict], params: dict) -> list[int]:
     """
     vwm_weight = params.get("vwm_weight", 0.6)
     bbr_weight = params.get("bbr_weight", 0.4)
-    bbr_sell_factor = params.get("bbr_sell_factor", 0.3)  # BBR 卖出贡献减半
+    # 2026-12-17 文档修正：原 docstring 写「默认 0.5」与代码 0.3 不一致；
+    # 以代码/param_grids（0.2/0.3/0.5, 实盘默认 0.3）为准，仅修文档不改数值。
+    bbr_sell_factor = params.get("bbr_sell_factor", 0.3)  # BBR 卖出贡献打折（非减半）
     buy_threshold = params.get("buy_threshold", 0.25)
     sell_threshold = params.get("sell_threshold", -0.25)
 
