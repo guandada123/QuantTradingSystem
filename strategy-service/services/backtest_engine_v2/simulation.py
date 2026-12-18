@@ -19,8 +19,20 @@ class _SimulationMixin(_BacktestEngineContract):
         signal_index: dict[str, dict[str, int]],
         regime_index: dict[str, dict[str, float]] | None = None,
     ):
-        """逐日模拟交易"""
+        """逐日模拟交易
+
+        2026-12-18（A2，修复 F1 同 bar 收盘成交）：信号在 t 日收盘后生成，
+        **不能**再用 t 日收盘价成交。改为：
+          - `signal[t]` 只在下一根「实际可交易 bar」（非停牌/vol>0）的**开盘价**成交；
+          - 停牌/无量 bar 不成交，待成交信号顺延到下一可交易 bar；
+          - 末日信号没有下一根 bar → 不成交；
+          - 开盘价触及涨停（买不到）/跌停（卖不出）→ 该笔作废，不追单；
+          - 买入的 L1 仓位乘数取信号日 t 的 regime（execution bar 的 regime 依赖当日
+            收盘，开盘时不可得，取 t+1 会引入新的未来函数）。
+        """
         prev_closes: dict[str, float] = {}
+        # {ts_code: {"signal": 1|-1, "regime_mult": float}}，等待下一根可交易 bar 开盘执行
+        pending: dict[str, dict] = {}
         for date in common_dates:
             day_data = date_index.get(date, {})
 
@@ -30,24 +42,38 @@ class _SimulationMixin(_BacktestEngineContract):
 
                 row = day_data[ts_code]
                 close = float(row["close"])
+                # 旧数据/合成数据可能没有 open 列 → 退化为 close（不改变缺失字段时的可运行性）
+                open_price = float(row.get("open", close))
                 prev_close = prev_closes.get(ts_code, float(row.get("pre_close", close)))
 
-                can_buy, can_sell = self.check_limit(close, prev_close)
                 # 停牌/无成交日：即便价格满足信号也不得成交（disc-20261013-02）。
-                # 只更新 prev_closes 后 continue —— 当日"有价无量"，不能算作可交易。
+                # 只更新 prev_closes 后 continue；已有待成交信号保留，顺延到下一可交易 bar。
                 if self._executor.check_suspended(float(row.get("vol", 0) or 0)):
                     prev_closes[ts_code] = close
                     continue
-                sig = signal_index.get(ts_code, {}).get(date, 0)
 
-                if sig == 1 and can_buy:
-                    # L1 市场状态仓位乘数
+                # 1) 先执行上一根 bar 留下的待成交信号：开盘价成交 + 开盘价涨跌停检查
+                order = pending.pop(ts_code, None)
+                if order is not None:
+                    if order["signal"] == 1:
+                        can_buy_open, _ = self.check_limit(open_price, prev_close)
+                        if can_buy_open:
+                            self._execute_buy(ts_code, open_price, date, order["regime_mult"])
+                    elif order["signal"] == -1:
+                        _, can_sell_open = self.check_limit(open_price, prev_close)
+                        if can_sell_open:
+                            self._execute_sell(ts_code, open_price, date)
+
+                # 2) 当日收盘信号只登记为待成交，不在当日成交
+                sig = signal_index.get(ts_code, {}).get(date, 0)
+                if sig == 1:
+                    # L1 市场状态仓位乘数（信号日 t 的值）
                     regime_mult = 1.0
                     if self.config.regime_filter and regime_index:
                         regime_mult = regime_index.get(ts_code, {}).get(date, 1.0)
-                    self._execute_buy(ts_code, close, date, regime_mult)
-                elif sig == -1 and can_sell:
-                    self._execute_sell(ts_code, close, date)
+                    pending[ts_code] = {"signal": 1, "regime_mult": regime_mult}
+                elif sig == -1:
+                    pending[ts_code] = {"signal": -1, "regime_mult": 1.0}
 
                 prev_closes[ts_code] = close
 
