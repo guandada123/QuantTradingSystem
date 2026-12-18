@@ -274,3 +274,56 @@ def test_fetch_realtime_quotes_uses_bj_prefix(monkeypatch):
     live.fetch_realtime_quotes([{"ts_code": "920002.BJ"}])
     assert len(captured) == 1
     assert "bj920002" in captured[0]
+
+
+def _tencent_quote_line(symbol: str, name: str, code: str, price: str = "1338.97") -> str:
+    """构造腾讯行情原始行：v_<symbol>="1~name~code~price~..."（payload 第 0 段是类型标志 1）。"""
+    fields = ["0"] * 45
+    fields[0] = "1"
+    fields[1] = name
+    fields[2] = code
+    fields[3] = price
+    fields[4] = "1330.00"
+    fields[5] = "1335.00"
+    fields[6] = "1000"
+    fields[9] = "1338.00"
+    fields[10] = "1339.00"
+    fields[32] = "0.67"
+    fields[33] = "1340.00"
+    fields[34] = "1320.00"
+    fields[37] = "1000000"
+    return "v_" + symbol + '="' + "~".join(fields) + '";\n'
+
+
+class _QuoteResp:
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_fetch_realtime_quotes_maps_by_line_prefix_not_fields0(monkeypatch):
+    body = _tencent_quote_line("sh600519", "贵州茅台", "600519").encode("gbk")
+    monkeypatch.setattr(live.urllib.request, "urlopen", lambda req, timeout=15: _QuoteResp(body))
+    quotes = live.fetch_realtime_quotes([{"ts_code": "600519.SH"}])
+    assert set(quotes) == {"600519.SH"}
+    assert quotes["600519.SH"]["current_price"] == 1338.97
+    assert quotes["600519.SH"]["name"] == "贵州茅台"
+
+
+def test_fetch_realtime_quotes_ignores_unrequested_symbol_and_empty_key(monkeypatch):
+    body = (
+        _tencent_quote_line("sh600519", "贵州茅台", "600519")
+        + _tencent_quote_line("sz000001", "平安银行", "000001", price="10.50")
+    ).encode("gbk")
+    monkeypatch.setattr(live.urllib.request, "urlopen", lambda req, timeout=15: _QuoteResp(body))
+    quotes = live.fetch_realtime_quotes([{"ts_code": "600519.SH"}])
+    assert set(quotes) == {"600519.SH"}
+    assert "" not in quotes
