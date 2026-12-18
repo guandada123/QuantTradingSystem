@@ -6,7 +6,7 @@
 # ============================================================
 global:
   namespace: quant-trading
-  imageRegistry: ghcr.io/quant-trading
+  imageRegistry: ghcr.io/guandada123/quanttradingsystem
   imagePullPolicy: IfNotPresent
   environment: dev  # dev | staging | prod
 
@@ -212,7 +212,7 @@ strategyService:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/strategy-service
+    repository: strategy-service
     tag: latest
   service:
     port: 8000
@@ -246,7 +246,7 @@ executionService:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/execution-service
+    repository: execution-service
     tag: latest
   service:
     port: 8001
@@ -276,7 +276,7 @@ aiScheduler:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/ai-scheduler
+    repository: ai-scheduler
     tag: latest
   service:
     port: 8002
@@ -311,7 +311,7 @@ dashboard:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/dashboard
+    repository: dashboard
     tag: latest
   service:
     port: 80

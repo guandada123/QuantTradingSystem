@@ -10,7 +10,7 @@ Checks:
 5. PVC names match volume claim refs
 6. Secret/ConfigMap references are consistent
 7. Health check paths match actual service endpoints (best-effort)
-8. Image references are consistent (ghcr.io/quant-trading/* for app images)
+8. Image references are consistent (ghcr.io/guandada123/quanttradingsystem/* for app images)
 """
 
 import os
@@ -408,8 +408,8 @@ def check_health_check_paths(flat_docs):
 
 
 def check_image_consistency(flat_docs):
-    """Check 8: Application images use ghcr.io/quant-trading/* pattern."""
-    APP_PREFIX = "ghcr.io/quant-trading/"
+    """Check 8: Application images use ghcr.io/guandada123/quanttradingsystem/* pattern."""
+    APP_PREFIX = "ghcr.io/guandada123/quanttradingsystem/"
     for fp, idx, doc in flat_docs:
         kind = doc.get("kind")
         if kind not in ("Deployment", "StatefulSet", "DaemonSet", "Pod"):
@@ -438,7 +438,7 @@ def check_image_consistency(flat_docs):
             if is_external:
                 continue
 
-            # Application images should use ghcr.io/quant-trading/*
+            # Application images should use ghcr.io/guandada123/quanttradingsystem/*
             if not img.startswith(APP_PREFIX):
                 report(
                     "ERROR",
