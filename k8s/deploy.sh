@@ -96,19 +96,29 @@ apply_secrets() {
     local MINIQMT_USER="${MINIQMT_USER:-}"
     local MINIQMT_PASSWORD="${MINIQMT_PASSWORD:-}"
     local FEISHU_WEBHOOK="${FEISHU_WEBHOOK:-}"
+    local JWT_SECRET_KEY="${JWT_SECRET_KEY:-}"
+
+    local PG_USER="${POSTGRES_USER:-quant_user}"
+    local PG_PASSWORD="${POSTGRES_PASSWORD:-quant_pass}"
+    local RABBITMQ_USER="${RABBITMQ_DEFAULT_USER:-quant_user}"
+    local RABBITMQ_PASSWORD="${RABBITMQ_DEFAULT_PASS:-quant_pass}"
+    local DATABASE_URL
+    local RABBITMQ_URL
+    DATABASE_URL="$(printf 'postgresql://%s@postgres.%s.svc.cluster.local:5432/quant_trading' "$PG_USER:$PG_PASSWORD" "$NAMESPACE")"
+    RABBITMQ_URL="$(printf 'amqp://%s@rabbitmq.%s.svc.cluster.local:5672' "$RABBITMQ_USER:$RABBITMQ_PASSWORD" "$NAMESPACE")"
 
     # Create/update secret
     kubectl create secret generic quant-secrets \
         --namespace="$NAMESPACE" \
-        --from-literal=POSTGRES_USER=quant_user \
-        --from-literal=POSTGRES_PASSWORD=quant_pass \
+        --from-literal=POSTGRES_USER="$PG_USER" \
+        --from-literal=POSTGRES_PASSWORD="$PG_PASSWORD" \
         --from-literal=POSTGRES_DB=quant_trading \
-        --from-literal=DATABASE_URL="postgresql://quant_user:quant_pass@postgres.$NAMESPACE.svc.cluster.local:5432/quant_trading" \
+        --from-literal=DATABASE_URL="$DATABASE_URL" \
         --from-literal=REDIS_URL="redis://redis.$NAMESPACE.svc.cluster.local:6379/0" \
         --from-literal=QUESTDB_URL="http://questdb.$NAMESPACE.svc.cluster.local:8812" \
-        --from-literal=RABBITMQ_DEFAULT_USER=quant_user \
-        --from-literal=RABBITMQ_DEFAULT_PASS=quant_pass \
-        --from-literal=RABBITMQ_URL="amqp://quant_user:quant_pass@rabbitmq.$NAMESPACE.svc.cluster.local:5672" \
+        --from-literal=RABBITMQ_DEFAULT_USER="$RABBITMQ_USER" \
+        --from-literal=RABBITMQ_DEFAULT_PASS="$RABBITMQ_PASSWORD" \
+        --from-literal=RABBITMQ_URL="$RABBITMQ_URL" \
         --from-literal=TUSHARE_TOKEN="$TUSHARE_TOKEN" \
         --from-literal=AKSHARE_TOKEN="$AKSHARE_TOKEN" \
         --from-literal=DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
@@ -118,6 +128,7 @@ apply_secrets() {
         --from-literal=MINIQMT_USER="$MINIQMT_USER" \
         --from-literal=MINIQMT_PASSWORD="$MINIQMT_PASSWORD" \
         --from-literal=FEISHU_WEBHOOK="$FEISHU_WEBHOOK" \
+        --from-literal=JWT_SECRET_KEY="${JWT_SECRET_KEY:-}" \
         --from-literal=API_KEYS="${API_KEYS:-}" \
         --from-literal=STRATEGY_SERVICE_API_KEY="${API_KEYS:-}" \
         --from-literal=GF_SECURITY_ADMIN_PASSWORD=admin \

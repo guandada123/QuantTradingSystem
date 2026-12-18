@@ -102,6 +102,8 @@ spec:
             {{- end }}
           {{- if .envFrom }}
           envFrom:
+            - configMapRef:
+                name: quant-config
             - secretRef:
                 name: quant-secrets
           {{- end }}

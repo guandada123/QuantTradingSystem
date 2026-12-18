@@ -6,7 +6,7 @@
 # ============================================================
 global:
   namespace: quant-trading
-  imageRegistry: ghcr.io/quant-trading
+  imageRegistry: ghcr.io/guandada123/quanttradingsystem
   imagePullPolicy: IfNotPresent
   environment: dev  # dev | staging | prod
 
@@ -14,15 +14,6 @@ global:
   labels:
     app.kubernetes.io/part-of: quant-trading
     app.kubernetes.io/managed-by: helm
-
-# ============================================================
-# 镜像版本
-# ============================================================
-images:
-  strategy: latest
-  execution: latest
-  aiScheduler: latest
-  dashboard: latest
 
 # ============================================================
 # 基础设施 — PostgreSQL (TimescaleDB)
@@ -212,8 +203,8 @@ strategyService:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/strategy-service
-    tag: latest
+    repository: strategy-service
+    tag: "0.3.0"
   service:
     port: 8000
     type: ClusterIP
@@ -246,8 +237,8 @@ executionService:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/execution-service
-    tag: latest
+    repository: execution-service
+    tag: "0.3.0"
   service:
     port: 8001
     type: ClusterIP
@@ -276,8 +267,8 @@ aiScheduler:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/ai-scheduler
-    tag: latest
+    repository: ai-scheduler
+    tag: "0.3.0"
   service:
     port: 8002
     type: ClusterIP
@@ -311,8 +302,8 @@ dashboard:
   enabled: true
   replicas: 2
   image:
-    repository: ghcr.io/quant-trading/dashboard
-    tag: latest
+    repository: dashboard
+    tag: "0.3.0"
   service:
     port: 80
     type: ClusterIP
@@ -370,6 +361,11 @@ resourceQuota:
 # 外部 API 密钥 (通过 Secret 注入，部署时覆盖)
 # ============================================================
 secrets:
+  # 认证 / 服务间调用（非 dev/test 环境必须注入强随机值，仓库不落真实密钥）
+  jwtSecretKey: ""
+  apiKeys: ""
+  strategyServiceApiKey: ""
+
   # 数据库
   postgresUrl: ""  # 覆盖默认
   redisUrl: ""     # 覆盖默认

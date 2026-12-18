@@ -71,11 +71,14 @@ spec:
               echo "Redis is ready!"
       containers:
         - name: strategy-service
-          image: ghcr.io/quant-trading/strategy-service:0.3.0
+          image: ghcr.io/guandada123/quanttradingsystem/strategy-service:0.3.0
           imagePullPolicy: Always
           ports:
             - containerPort: 8000
               name: http
+          env:
+            - name: ENVIRONMENT
+              value: "prod"
           envFrom:
             - configMapRef:
                 name: quant-config
