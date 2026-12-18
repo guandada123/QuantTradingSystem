@@ -294,8 +294,14 @@ def fetch_realtime_quotes(stocks: list[dict]) -> dict:
                         fields = content.split("~")
                         if len(fields) < 40:
                             continue
-                        sym = fields[0] if fields[0] else line.split("_")[0] if "_" in line else ""
-                        ts_code = code_map.get(sym, "")
+                        # 行格式为 v_sh600519="1~贵州茅台~..."; fields[0] 是类型标志("1")，不是 symbol。
+                        # symbol 在赋值前缀 v_<market><code> 里（与 code_map 的 key 一致）。
+                        prefix = line.split("=", 1)[0].strip()
+                        sym = prefix[2:].lower() if prefix.startswith("v_") else prefix.lower()
+                        ts_code = code_map.get(sym)
+                        if not ts_code:
+                            logger.debug("实时行情符号未匹配，跳过: %s", sym)
+                            continue
                         results[ts_code] = {
                             "name": fields[1],
                             "current_price": float(fields[3]) if fields[3] else 0,
