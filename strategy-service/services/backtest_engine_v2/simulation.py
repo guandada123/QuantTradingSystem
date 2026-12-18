@@ -169,9 +169,8 @@ class _SimulationMixin(_BacktestEngineContract):
             if row is not None:
                 price = float(row["close"])
             else:
-                price = self._last_observable_close(ts_code, date_index, common_dates[:-1])
-                if price is None:
-                    price = float(pos["cost_price"])
+                last_price = self._last_observable_close(ts_code, date_index, common_dates[:-1])
+                price = last_price if last_price is not None else float(pos["cost_price"])
             value += pos["qty"] * price
         self.daily_values[-1]["value"] = value
         self.daily_values[-1]["nav"] = value / self.config.initial_cash
