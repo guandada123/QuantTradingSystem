@@ -36,6 +36,7 @@ on:
     branches: [main]
     paths:
       - "**/requirements*.txt"
+      - "**/constraints.txt"
       - "requirements.lock"
       - "pyproject.toml"
       - "**/*.py"
@@ -153,7 +154,9 @@ jobs:
       #      GITHUB_ENV，让 Summary 显式区分「审计失败」与「零漏洞」。
       - name: Run pip-audit
         run: |
-          pip freeze > /tmp/frozen.txt
+          # 过滤本仓自身的 editable/本地来源行（file:// / git+），否则 pip-audit 解析失败
+          pip freeze | python3 scripts/filter_frozen_for_pip_audit.py > /tmp/frozen.txt
+          echo "frozen entries: $(wc -l < /tmp/frozen.txt)"
           if pip-audit --requirement /tmp/frozen.txt --format json > pip-audit-report.json 2>/tmp/pip-audit.err; then
             echo "PIP_AUDIT_OK=1" >> "$GITHUB_ENV"
           else
@@ -243,6 +246,10 @@ jobs:
         run: python3 scripts/sync_requirements_lock.py --check
       - name: Audit uv.lock against OSV
         run: python3 /tmp/audit_locks.py --root . --allowlist .github/lock_audit_allowlist.json
+      - name: Audit service pin files against OSV
+        # 三个服务 pin 文件是镜像构建真源；EAK 脚本只认固定文件名，
+        # 由 audit_service_pins.py 复制到临时目录改名为 requirements.lock 后逐个审计
+        run: python3 scripts/audit_service_pins.py --audit-script /tmp/audit_locks.py
       - name: Explain failure mode
         if: failure()
         run: |

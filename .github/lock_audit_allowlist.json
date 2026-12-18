@@ -1,5 +1,5 @@
 {
-  "_doc": "锁文件依赖漏洞门禁的豁免表（由 .github/workflows/security-scan.yml 的 lock-audit job 读取，脚本单源在 guandada123/engineering-audit-kit@v4 的 scripts/audit_locks.py）。规则：① 每条必须写 expires（ISO 日期）—— 到期即失效，逼复审，防「永久豁免」；② 必须写 reason（为什么这次不升）；③ 只对「有修复版本」的发现才有意义 —— 无修复版本的漏洞本来就不挡，不需要豁免。",
+  "_doc": "锁文件依赖漏洞门禁的豁免表（由 .github/workflows/security-scan.yml 的 lock-audit job 读取，根锁由 guandada123/engineering-audit-kit@v8 的 scripts/audit_locks.py 审计；三服务 pin 文件（requirements.pinned.txt / constraints.txt）由 scripts/audit_service_pins.py 复用同一脚本审计）。规则：① 每条必须写 expires（ISO 日期）—— 到期即失效，逼复审，防「永久豁免」；② 必须写 reason（为什么这次不升）；③ 只对「有修复版本」的发现才有意义 —— 无修复版本的漏洞本来就不挡，不需要豁免。",
   "_example": {
     "id": "CVE-2026-25645",
     "package": "requests",
