@@ -30,7 +30,7 @@ helm template quant-trading ./helm/quant-trading -f helm/quant-trading/ci/values
 | 参数 | 说明 | 默认值 |
 |------|------|--------|
 | `global.environment` | 部署环境 | `dev` |
-| `global.imageRegistry` | 镜像仓库 | `ghcr.io/quant-trading` |
+| `global.imageRegistry` | 镜像仓库 | `ghcr.io/guandada123/quanttradingsystem` |
 | `strategyService.replicas` | 策略服务副本数 | `2` |
 | `executionService.replicas` | 执行服务副本数 | `2` |
 | `aiScheduler.replicas` | AI调度器副本数 | `2` |

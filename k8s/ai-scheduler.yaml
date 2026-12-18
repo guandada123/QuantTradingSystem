@@ -46,7 +46,7 @@ spec:
     spec:
       containers:
         - name: ai-scheduler
-          image: ghcr.io/quant-trading/ai-scheduler:0.3.0
+          image: ghcr.io/guandada123/quanttradingsystem/ai-scheduler:0.3.0
           imagePullPolicy: Always
           ports:
             - containerPort: 8002
