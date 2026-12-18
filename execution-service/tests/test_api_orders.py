@@ -332,6 +332,7 @@ class TestSubmitOrder:
         assert data["code"] == 0
         # 成功执行后状态应为 FILLED
         assert data["data"]["status"] in ("FILLED", "REJECTED")
+        assert data["success"] is (data["data"]["status"] == "FILLED")
 
     def test_submit_order_missing_fields(self, client):
         """缺少字段返回 422"""

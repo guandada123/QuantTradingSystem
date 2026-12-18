@@ -108,6 +108,41 @@ def test_compat_submit_transport_failure_returns_code_minus_one():
     assert "Connection refused" in body["message"]
 
 
+def test_compat_submit_rejected_order_returns_code_minus_one():
+    result = {
+        "code": 0,
+        "success": False,
+        "data": {
+            "order_id": "REJ-ORD-1",
+            "status": "REJECTED",
+            "execution": {"success": False, "error": "资金不足"},
+        },
+    }
+    with patch.object(execution_client, "submit_order", new=AsyncMock(return_value=result)):
+        resp = client.post(
+            "/api/v1/execution/v1/orders/submit",
+            json={"ts_code": "600519.SH", "direction": "BUY", "price": 1500.0, "quantity": 100},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["code"] == -1
+    assert body["success"] is False
+    assert "资金不足" in body["message"]
+
+
+def test_compat_submit_empty_data_returns_code_minus_one():
+    with patch.object(
+        execution_client, "submit_order", new=AsyncMock(return_value={"code": 0, "data": {}})
+    ):
+        resp = client.post(
+            "/api/v1/execution/v1/orders/submit",
+            json={"ts_code": "600519.SH", "direction": "BUY", "price": 1500.0, "quantity": 100},
+        )
+    body = resp.json()
+    assert body["code"] == -1
+    assert body["message"] == "下单响应缺少订单数据"
+
+
 def test_compat_cancel_proxies():
     result = {"code": 0, "data": {"order_id": "ORD-1", "status": "CANCELLED"}}
     with patch.object(

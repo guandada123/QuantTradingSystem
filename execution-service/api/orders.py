@@ -134,12 +134,15 @@ async def submit_order(req: OrderRequest, db: Session = Depends(get_db_session))
         mgr = _build_order_mgr(db, req.account_id)
         order = _do_create_order(mgr, req)
         exec_result = mgr.execute_order(order.order_id)
+        ok = bool(exec_result.get("success"))
 
         return {
             "code": 0,
+            "success": ok,
+            "message": None if ok else (exec_result.get("error") or "订单执行失败"),
             "data": {
                 "order_id": order.order_id,
-                "status": "FILLED" if exec_result["success"] else "REJECTED",
+                "status": "FILLED" if ok else "REJECTED",
                 "ts_code": req.ts_code,
                 "direction": req.direction,
                 "order_type": req.order_type,
