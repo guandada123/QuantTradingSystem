@@ -1,0 +1,68 @@
+name: Deploy Config Validate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qts-deploy-config-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  # 固定版本 + 校验和，避免第三方 action/tag 漂移或供应链变更静默改变检查口径
+  HELM_VERSION: "v3.16.3"
+  HELM_LINUX_AMD64_SHA256: "f5355c79190951eed23c5432a3b920e071f4c00a64f75e077de0dd4cb7b294ea"
+
+jobs:
+  deploy-config:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install PyYAML
+        run: pip install pyyaml
+
+      - name: Install pinned Helm
+        run: |
+          curl -fsSLo /tmp/helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_LINUX_AMD64_SHA256}  /tmp/helm.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/helm.tar.gz -C /tmp
+          sudo install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm
+          helm version --short
+
+      - name: Validate k8s manifests (syntax/references)
+        run: python3 k8s/validate_k8s.py
+
+      - name: Self-test deploy contract assertions (mutation tests)
+        run: python3 k8s/validate_deploy_config.py --self-test
+
+      - name: Render Helm chart (dev / prod)
+        run: |
+          helm template quant-trading helm/quant-trading -n quant-trading \
+            -f helm/quant-trading/ci/values-dev.yaml > /tmp/helm-dev.yaml
+          # prod 用 dummy 密钥验证 Secret 接线是否贯通（不落真实密钥）
+          helm template quant-trading helm/quant-trading -n quant-trading \
+            -f helm/quant-trading/ci/values-prod.yaml \
+            --set secrets.jwtSecretKey=ci-prod-dummy-jwt-secret \
+            --set secrets.apiKeys=ci-prod-dummy-api-key \
+            --set secrets.strategyServiceApiKey=ci-prod-dummy-api-key > /tmp/helm-prod.yaml
+
+      - name: Validate deploy config contract
+        run: >-
+          python3 k8s/validate_deploy_config.py
+          --helm-dev /tmp/helm-dev.yaml
+          --helm-prod /tmp/helm-prod.yaml
+          --require-nonempty-secret-values
