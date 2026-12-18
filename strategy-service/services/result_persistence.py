@@ -8,6 +8,8 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
+from services.backtest_semantics import ENGINE_SEMANTICS_VERSION
+
 logger = logging.getLogger(__name__)
 
 
@@ -63,7 +65,7 @@ class ResultPersistence:
 
         return {
             "strategy_name": strategy,
-            "strategy_version": "2.0",
+            "strategy_version": ENGINE_SEMANTICS_VERSION,
             "ts_code": ts_code,
             "start_date": datetime.strptime(start_date, "%Y%m%d").date(),
             "end_date": datetime.strptime(end_date, "%Y%m%d").date(),

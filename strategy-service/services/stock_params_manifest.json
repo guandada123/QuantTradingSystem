@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "status": "legacy_unverified",
+  "semantics_version": "2.0",
+  "invalid_reason": "pre_a2_a3_grid_search_unknown_provenance",
+  "source_commit": "616cf6c1b0742e3b8f40f5f5b86e2a2957d7cc9d",
+  "source_commit_date": "2026-06-19T10:14:00+08:00",
+  "source_commit_subject": "fix(dashboard): TOP5 审计修复完成",
+  "optimizer_script": null,
+  "optimization_window": null,
+  "cost_model": null,
+  "out_of_sample_validation": null,
+  "files": {
+    "vwm": {
+      "file": "stock_vwm_params.json",
+      "entries": 22,
+      "sha256": "1076b1df0a1e24fc5e219e6e4b7436293c5c40eafdf0789411608e305963d071"
+    },
+    "bollinger": {
+      "file": "stock_bbr_params.json",
+      "entries": 21,
+      "sha256": "dc906beb491bca3f63c1500d5aaf8f5aab9796f92aa5a5bb7e8856a1bd0c4367"
+    }
+  },
+  "issues": [
+    "两份文件仅在 2026-06-19 提交 616cf6c 首次入库；仓库历史中无生成/优化脚本，无法复现或核查优化窗口、收益口径、交易成本与数据源。",
+    "参数是旧引擎口径（同 bar 收盘成交 + 期末强制清仓）下的网格搜索最优结果；A2/A3 修复后不再代表当前口径。",
+    "stock_vwm_params.json 仅含 sharpe/best_return/default_return，无样本外指标；stock_bbr_params.json 仅有 params，无任何绩效字段。",
+    "live_pipeline 直接读取这两份参数生成 VWM/BBR/COMBO 信号；报告 warnings 现会标注 legacy_unverified，直到完成重优化与复核。"
+  ],
+  "review_checklist": [
+    "在 Q6/5-6 定案前仅标注失效，不改写参数文件、不自动重优化，实时信号仍按现状运行并显式告警。",
+    "在新口径 ENGINE_SEMANTICS_VERSION=2.1 下重跑样本内网格搜索，记录数据区间、复权口径、成本模型、随机种子与可复现命令。",
+    "补滚动前向验证（walk-forward），记录每窗 train/test 区间、参数选择规则与参数稳定性。",
+    "新旧参数在同一窗口对比收益、回撤、换手、交易次数与样本外表现，量化解释差异后再决定替换。",
+    "若重优化，写入新 manifest（status=verified、semantics_version=2.1、sha256、生成脚本与 commit）并同步更新 live_pipeline 报告。"
+  ]
+}

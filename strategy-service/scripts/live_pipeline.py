@@ -32,7 +32,7 @@ _SCRIPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_SCRIPT_SERVICE_DIR))
 sys.path.insert(0, str(_SCRIPT_SERVICE_DIR.parent))
 
-from services.param_grids import get_stock_params
+from services.param_grids import get_stock_params, get_stock_params_status
 from services.signals import generate_signals
 from sqlalchemy import create_engine, text
 
@@ -627,6 +627,13 @@ def generate_report(
         warnings.append(
             f"上游数据源陈旧：{source} freshness=stale（age_seconds={status.get('age_seconds')}），"
             "该来源信号标为不可执行"
+        )
+    params_status = get_stock_params_status()
+    if params_status.get("status") != "verified":
+        warnings.append(
+            "个股最优参数 stock_vwm_params/stock_bbr_params 状态为 "
+            f"{params_status.get('status')}（旧口径网格搜索，来源/窗口未记录），"
+            "当前仅作参考、尚未复核"
         )
 
     report = {

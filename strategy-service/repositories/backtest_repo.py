@@ -10,9 +10,10 @@ backtest_details 压缩存储策略 (P2-PERF-05):
 
 import gzip
 import json
-from typing import Any
+from typing import Any, cast
 
 from models.models import BacktestResult
+from services.backtest_semantics import invalidated_reason, is_current_semantics
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -152,10 +153,13 @@ def get_backtest_history(
 
 
 def _result_to_dict(r: BacktestResult) -> dict:
+    semantics_version = cast("str | None", r.strategy_version)
     return {
         "backtest_id": str(r.backtest_id),
         "strategy_name": r.strategy_name,
-        "strategy_version": r.strategy_version,
+        "strategy_version": semantics_version,
+        "is_current_semantics": is_current_semantics(semantics_version),
+        "invalidated_reason": invalidated_reason(semantics_version),
         "ts_code": r.ts_code or "",
         "start_date": r.start_date.isoformat() if r.start_date else None,
         "end_date": r.end_date.isoformat() if r.end_date else None,
