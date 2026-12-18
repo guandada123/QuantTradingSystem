@@ -38,6 +38,24 @@ def _valid_combo(signal: int) -> dict:
     }
 
 
+def _live_combo(
+    signal: int, price: float = 10.0, as_of: str | None = "2026-12-18T10:00:00"
+) -> dict:
+    payload = _valid_combo(signal)
+    payload["realtime"] = {"current_price": price, "source_timestamp": as_of}
+    return payload
+
+
+FRESH_SNAPSHOT = {
+    "portfolio": {"cash": 1000.0, "positions": {}},
+    "watchlist": [],
+    "sources": {
+        "portfolio": {"status": "healthy", "freshness": "fresh", "age_seconds": 5},
+        "watchlist": {"status": "healthy", "freshness": "fresh", "age_seconds": 5},
+    },
+}
+
+
 def _clear_param_cache(monkeypatch) -> None:
     from services import param_grids
 
@@ -116,3 +134,104 @@ def test_main_partial_valid_signals_returns_0_and_counts_no_data(tmp_path, monke
     assert s["buy_signals"] == 1
     assert s["hold_signals"] == 0
     assert [x["ts_code"] for x in report["all"]] == ["000001.SZ"]
+    # A4：退出码与计数语义不变，但空 realtime 的 BUY 必须显式标为不可执行
+    assert report["buy"][0]["executable"] is False
+    assert report["buy"][0]["signal_status"] == "invalid"
+    assert s["realtime_missing"] == 2
+    assert s["realtime_quotes"] == 0
+    assert report["realtime_status"] == "missing"
+    assert report["as_of"] is None
+
+
+# ── A4：实时行情新鲜度 / 可执行性 / 覆盖率 / 源时间戳 ──
+
+
+def test_generate_report_flags_empty_realtime_invalid_and_live_quote_executable():
+    stocks = [_stock("000001.SZ"), _stock("000003.SZ", "watchlist")]
+    signals = {"000001.SZ": _valid_combo(1), "000003.SZ": _live_combo(-1)}
+    report = live.generate_report(stocks, signals, FRESH_SNAPSHOT)
+    buy, sell = report["buy"][0], report["sell"][0]
+    assert (buy["signal_status"], buy["executable"], buy["invalid_reasons"]) == (
+        "invalid",
+        False,
+        ["realtime_missing"],
+    )
+    assert buy["as_of"] is None
+    assert (sell["signal_status"], sell["executable"], sell["invalid_reasons"]) == (
+        "valid",
+        True,
+        [],
+    )
+    assert sell["as_of"] == "2026-12-18T10:00:00"
+    s = report["summary"]
+    assert (s["buy_signals"], s["sell_signals"], s["hold_signals"]) == (1, 1, 0)
+    assert (s["realtime_quotes"], s["realtime_missing"]) == (1, 1)
+    assert s["realtime_coverage"] == 0.5
+    assert (s["executable_signals"], s["unexecutable_signals"], s["invalid_signals"]) == (1, 1, 1)
+    assert report["realtime_status"] == "partial"
+    assert report["realtime_missing_codes"] == ["000001.SZ"]
+    assert report["as_of"] == "2026-12-18T10:00:00"
+    assert any("000001.SZ" in w for w in report["warnings"])
+    assert [x["executable"] for x in report["all"]] == [False, True]
+    assert report["all"][0]["signal_status"] == "invalid"
+    assert report["watchlist_only"][0]["executable"] is True
+
+
+def test_generate_report_marks_stale_watchlist_signal_unexecutable():
+    snapshot = {
+        "portfolio": {"cash": 0.0, "positions": {}},
+        "watchlist": [],
+        "sources": {
+            "portfolio": {"status": "healthy", "freshness": "fresh", "age_seconds": 10},
+            "watchlist": {"status": "healthy", "freshness": "stale", "age_seconds": 10_616_219},
+        },
+    }
+    stocks = [_stock("000001.SZ"), _stock("002338.SZ", "watchlist")]
+    signals = {"000001.SZ": _live_combo(0), "002338.SZ": _live_combo(1)}
+    report = live.generate_report(stocks, signals, snapshot)
+    by_code = {e["ts_code"]: e for e in report["all"]}
+    assert by_code["000001.SZ"]["executable"] is True
+    stale = report["buy"][0]
+    assert stale["ts_code"] == "002338.SZ"
+    assert stale["signal_status"] == "valid"
+    assert stale["executable"] is False
+    assert stale["invalid_reasons"] == ["source_stale"]
+    s = report["summary"]
+    assert (s["executable_signals"], s["unexecutable_signals"]) == (1, 1)
+    assert s["invalid_signals"] == 0
+    assert report["realtime_status"] == "ok"
+    assert report["as_of"] == "2026-12-18T10:00:00"
+    assert any("watchlist" in w and "stale" in w for w in report["warnings"])
+    # 既有键名与计数不变（Claw realtime_pipeline.sh 仍按旧键读取）
+    assert (s["buy_signals"], s["sell_signals"], s["hold_signals"]) == (1, 0, 1)
+    assert stale["combo_signal"] == "BUY" and stale["combo_confidence"] == 1
+
+
+def test_generate_report_live_quote_without_source_timestamp_not_executable():
+    stocks = [_stock("000001.SZ")]
+    signals = {"000001.SZ": _live_combo(1, as_of=None)}
+    report = live.generate_report(stocks, signals, FRESH_SNAPSHOT)
+    entry = report["buy"][0]
+    assert entry["signal_status"] == "valid"
+    assert entry["executable"] is False
+    assert entry["invalid_reasons"] == ["source_timestamp_missing"]
+    assert entry["as_of"] is None
+    assert report["as_of"] is None
+    assert report["summary"]["realtime_quotes"] == 1
+
+
+def test_generate_report_realtime_coverage_only_counts_requested_codes():
+    stocks = [_stock("000001.SZ"), _stock("000002.SZ")]
+    signals = {"000001.SZ": _live_combo(0)}
+    quotes = {
+        "000001.SZ": {"current_price": 10.0, "source_timestamp": "2026-12-18T10:00:00"},
+        "999999.SH": {"current_price": 20.0, "source_timestamp": "2026-12-18T11:00:00"},
+        "000002.SZ": {"current_price": 0, "source_timestamp": "2026-12-18T11:00:00"},
+    }
+    report = live.generate_report(stocks, signals, FRESH_SNAPSHOT, quotes=quotes)
+    s = report["summary"]
+    assert (s["realtime_quotes"], s["realtime_missing"]) == (1, 1)
+    assert s["realtime_coverage"] == 0.5
+    assert report["realtime_missing_codes"] == ["000002.SZ"]
+    assert report["as_of"] == "2026-12-18T10:00:00"
+    assert report["realtime_status"] == "partial"
