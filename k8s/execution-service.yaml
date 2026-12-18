@@ -76,6 +76,9 @@ spec:
           ports:
             - containerPort: 8001
               name: http
+          env:
+            - name: ENVIRONMENT
+              value: "prod"
           envFrom:
             - configMapRef:
                 name: quant-config

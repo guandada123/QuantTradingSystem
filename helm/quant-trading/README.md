@@ -13,6 +13,9 @@ helm install quant-trading ./helm/quant-trading \
 helm install quant-trading ./helm/quant-trading \
   -f helm/quant-trading/ci/values-prod.yaml \
   --set secrets.deepseekApiKey=sk-xxx \
+  --set secrets.jwtSecretKey="$(openssl rand -hex 32)" \
+  --set secrets.apiKeys=your-service-api-key \
+  --set secrets.strategyServiceApiKey=your-service-api-key \
   --set ingress.host=quant.example.com
 
 # 升级
@@ -35,6 +38,9 @@ helm template quant-trading ./helm/quant-trading -f helm/quant-trading/ci/values
 | `executionService.replicas` | 执行服务副本数 | `2` |
 | `aiScheduler.replicas` | AI调度器副本数 | `2` |
 | `secrets.*` | API 密钥等敏感配置 | 空（部署时注入） |
+| `secrets.jwtSecretKey` | JWT 签名密钥（非 dev/test 必填） | 空 |
+| `secrets.apiKeys` | 服务间调用 API Key 列表 | 空 |
+| `secrets.strategyServiceApiKey` | ai-scheduler 调用 strategy-service 的 Key（缺省回退 `secrets.apiKeys`） | 空 |
 
 ## 环境覆盖
 

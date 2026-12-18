@@ -361,6 +361,11 @@ resourceQuota:
 # 外部 API 密钥 (通过 Secret 注入，部署时覆盖)
 # ============================================================
 secrets:
+  # 认证 / 服务间调用（非 dev/test 环境必须注入强随机值，仓库不落真实密钥）
+  jwtSecretKey: ""
+  apiKeys: ""
+  strategyServiceApiKey: ""
+
   # 数据库
   postgresUrl: ""  # 覆盖默认
   redisUrl: ""     # 覆盖默认

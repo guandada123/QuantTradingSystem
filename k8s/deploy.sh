@@ -96,6 +96,7 @@ apply_secrets() {
     local MINIQMT_USER="${MINIQMT_USER:-}"
     local MINIQMT_PASSWORD="${MINIQMT_PASSWORD:-}"
     local FEISHU_WEBHOOK="${FEISHU_WEBHOOK:-}"
+    local JWT_SECRET_KEY="${JWT_SECRET_KEY:-}"
 
     # Create/update secret
     kubectl create secret generic quant-secrets \
@@ -118,6 +119,7 @@ apply_secrets() {
         --from-literal=MINIQMT_USER="$MINIQMT_USER" \
         --from-literal=MINIQMT_PASSWORD="$MINIQMT_PASSWORD" \
         --from-literal=FEISHU_WEBHOOK="$FEISHU_WEBHOOK" \
+        --from-literal=JWT_SECRET_KEY="${JWT_SECRET_KEY:-}" \
         --from-literal=API_KEYS="${API_KEYS:-}" \
         --from-literal=STRATEGY_SERVICE_API_KEY="${API_KEYS:-}" \
         --from-literal=GF_SECURITY_ADMIN_PASSWORD=admin \
