@@ -17,10 +17,14 @@ import shared.trading_calendar as tc
 from shared.trading_calendar import (
     CN_TZ,
     holiday_calendar_stale,
+    is_continuous_trading,
     is_trading_day,
     is_trading_time,
+    session_label,
     should_run_now,
     to_beijing,
+    trading_days_between,
+    validate_trade_dates,
 )
 
 
@@ -217,3 +221,139 @@ def test_session_constants_sane():
         assert start < end
     # 两个会话不重叠
     assert SESSIONS[0][1] < SESSIONS[1][0]
+
+
+# ---------- 4-6：严格交易时段（含午休） ----------
+
+
+@pytest.mark.parametrize(
+    "utc_dt,expected_label,expected_trading",
+    [
+        (_utc(2026, 9, 1, 1, 15), "call_auction", False),  # 北京 09:15 集合竞价
+        (_utc(2026, 9, 1, 1, 25), "call_auction", False),  # 北京 09:25
+        (_utc(2026, 9, 1, 1, 29), "closed", False),  # 北京 09:29 竞价后空档
+        (_utc(2026, 9, 1, 1, 30), "morning", True),  # 北京 09:30 开盘
+        (_utc(2026, 9, 1, 3, 30), "morning", True),  # 北京 11:30 上午收盘
+        (_utc(2026, 9, 1, 3, 31), "lunch_break", False),  # 北京 11:31 午休
+        (_utc(2026, 9, 1, 4, 0), "lunch_break", False),  # 北京 12:00 午休
+        (_utc(2026, 9, 1, 4, 59), "lunch_break", False),  # 北京 12:59 午休
+        (_utc(2026, 9, 1, 5, 0), "afternoon", True),  # 北京 13:00 下午开盘
+        (_utc(2026, 9, 1, 7, 0), "afternoon", True),  # 北京 15:00 收盘
+        (_utc(2026, 9, 1, 7, 1), "closed", False),  # 北京 15:01 收盘后
+    ],
+)
+def test_session_label_and_continuous_trading_boundaries(utc_dt, expected_label, expected_trading):
+    assert session_label(utc_dt) == expected_label
+    assert is_continuous_trading(utc_dt) is expected_trading
+
+
+def test_weekend_and_holiday_are_never_trading_time():
+    sat = _utc(2026, 8, 29, 2, 0)  # 北京周六 10:00
+    holiday = _utc(2026, 10, 1, 2, 0)  # 北京国庆 10:00
+    for dt in (sat, holiday):
+        assert session_label(dt) == "closed"
+        assert is_continuous_trading(dt) is False
+        assert is_trading_time(dt) is False
+
+
+def test_trading_days_between_excludes_weekends_and_national_day_holidays():
+    days = trading_days_between(date(2026, 9, 25), date(2026, 10, 12))
+    assert [d.isoformat() for d in days] == [
+        "2026-09-28",
+        "2026-09-29",
+        "2026-09-30",
+        "2026-10-08",
+        "2026-10-09",
+        "2026-10-12",
+    ]
+    assert trading_days_between(date(2026, 9, 30), date(2026, 9, 25)) == []
+
+
+# ---------- 4-6：交易日序列缺口校验（不误报） ----------
+
+
+def test_validate_trade_dates_reports_only_real_missing_trading_days():
+    result = validate_trade_dates(
+        ["2026-09-28", "2026-09-30", "2026-10-08", "2026-10-09"],
+        start_date=date(2026, 9, 25),
+        end_date=date(2026, 10, 9),
+    )
+    # 9/26-27 周末、10/1-10/7 国庆休市均不进入缺口，只有缺 9/29 周二
+    assert result["missing_trading_days"] == ["2026-09-29"]
+    assert result["non_trading_dates"] == []
+    assert result["calendar_stale"] is False
+    assert result["unique_count"] == 4
+    assert result["is_sorted_ascending"] is True
+
+
+def test_validate_trade_dates_flags_weekend_holiday_input_without_false_gap():
+    result = validate_trade_dates(
+        ["2026-08-29", "2026-09-28", "2026-10-01", "2026-10-08"],
+        start_date=date(2026, 9, 28),
+        end_date=date(2026, 10, 9),
+    )
+    assert result["non_trading_dates"] == ["2026-08-29", "2026-10-01"]
+    # 周末与国庆整段均不算缺口；完整交易日内只缺 9/29、9/30、10/9
+    assert result["missing_trading_days"] == ["2026-09-29", "2026-09-30", "2026-10-09"]
+
+
+def test_validate_trade_dates_ignore_dates_covers_suspension():
+    result = validate_trade_dates(
+        ["2026-09-28", "2026-09-30"],
+        start_date=date(2026, 9, 28),
+        end_date=date(2026, 9, 30),
+        ignore_dates=["2026-09-29"],
+    )
+    assert result["missing_trading_days"] == []
+    assert result["non_trading_dates"] == []
+
+
+def test_validate_trade_dates_extra_holidays_applies():
+    result = validate_trade_dates(
+        ["2026-09-28", "2026-09-30"],
+        start_date=date(2026, 9, 28),
+        end_date=date(2026, 9, 30),
+        extra_holidays=frozenset({date(2026, 9, 29)}),
+    )
+    assert result["missing_trading_days"] == []
+
+
+def test_validate_trade_dates_duplicates_sorting_and_coercion():
+    result = validate_trade_dates(
+        [datetime(2026, 9, 30, 15, 0), "2026-09-28", "20260930", "2026-09-29"]
+    )
+    assert result["input_count"] == 4
+    assert result["unique_count"] == 3
+    assert result["duplicates"] == ["2026-09-30"]
+    assert result["is_sorted_ascending"] is False
+    assert result["first_date"] == "2026-09-28"
+    assert result["last_date"] == "2026-09-30"
+
+
+def test_validate_trade_dates_explicit_range_extends_missing():
+    result = validate_trade_dates(
+        ["2026-09-28"],
+        start_date=date(2026, 9, 28),
+        end_date=date(2026, 9, 30),
+    )
+    assert result["missing_trading_days"] == ["2026-09-29", "2026-09-30"]
+
+
+def test_validate_trade_dates_uncovered_year_marks_stale_instead_of_silent():
+    result = validate_trade_dates(
+        ["2027-10-01"],
+        start_date=date(2027, 10, 1),
+        end_date=date(2027, 10, 5),
+    )
+    assert result["calendar_stale"] is True
+    # 无 2027 休市表时仅按工作日近似，调用方应传 extra_holidays 或视为未验证
+    assert result["missing_trading_days"] == ["2027-10-04", "2027-10-05"]
+
+
+def test_validate_trade_dates_empty_input():
+    result = validate_trade_dates([], start_date=date(2026, 9, 28), end_date=date(2026, 9, 30))
+    assert result["first_date"] is None
+    assert result["missing_trading_days"] == ["2026-09-28", "2026-09-29", "2026-09-30"]
+    empty = validate_trade_dates([])
+    assert empty["missing_trading_days"] == []
+    assert empty["calendar_stale"] is False

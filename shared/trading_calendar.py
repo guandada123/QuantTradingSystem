@@ -32,19 +32,26 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 __all__ = [
+    "CALL_AUCTION_SESSION",
     "CN_TZ",
+    "MARKET_SESSIONS",
     "SESSIONS",
     "holiday_calendar_stale",
+    "is_continuous_trading",
     "is_trading_day",
     "is_trading_time",
+    "session_label",
     "should_run_now",
     "to_beijing",
+    "trading_days_between",
+    "validate_trade_dates",
 ]
 
 #: 北京时间时区
@@ -95,6 +102,18 @@ SESSIONS: tuple[tuple[dtime, dtime], ...] = (
     (dtime(9, 15), dtime(11, 35)),  # 早盘（含集合竞价）
     (dtime(12, 55), dtime(15, 35)),  # 午盘（含收盘后收尾）
 )
+
+
+#: 交易所严格连续竞价时段（不含集合竞价；午休 11:30-13:00 不交易）。
+#: 与上面的 SESSIONS 区别：SESSIONS 给定时任务留了前后缓冲（9:15–11:35 / 12:55–15:35），
+#: 本常量用于日历/数据校验，不做调度缓冲放宽。
+MARKET_SESSIONS: tuple[tuple[dtime, dtime], ...] = (
+    (dtime(9, 30), dtime(11, 30)),
+    (dtime(13, 0), dtime(15, 0)),
+)
+
+#: 开盘集合竞价时段（沪深）
+CALL_AUCTION_SESSION: tuple[dtime, dtime] = (dtime(9, 15), dtime(9, 25))
 
 
 def to_beijing(dt: datetime | None = None) -> datetime:
@@ -172,3 +191,155 @@ def should_run_now(
 ) -> bool:
     """定时任务守卫：当前是否值得执行盘中任务。等价于 :func:`is_trading_time`。"""
     return is_trading_time(extra_holidays=extra_holidays, grace_minutes=grace_minutes)
+
+
+def is_continuous_trading(
+    dt: datetime | None = None,
+    extra_holidays: frozenset[date] | set[date] | None = None,
+) -> bool:
+    """当前是否处于交易所严格连续竞价时段（09:30-11:30 / 13:00-15:00，午休不算）。"""
+    bj = to_beijing(dt)
+    if not is_trading_day(bj.date(), extra_holidays):
+        return False
+    t = bj.time()
+    return any(start <= t <= end for start, end in MARKET_SESSIONS)
+
+
+def session_label(
+    dt: datetime | None = None,
+    extra_holidays: frozenset[date] | set[date] | None = None,
+) -> str:
+    """返回时刻所属交易阶段标签。
+
+    非交易日（周末/休市）统一返回 ``closed``；交易日内按北京时间分为：
+    ``call_auction``（09:15-09:25）、``morning``（09:30-11:30）、
+    ``lunch_break``（11:30-13:00，不含两端）、``afternoon``（13:00-15:00）、
+    其余为 ``closed``。
+    """
+    bj = to_beijing(dt)
+    if not is_trading_day(bj.date(), extra_holidays):
+        return "closed"
+    t = bj.time()
+    if CALL_AUCTION_SESSION[0] <= t <= CALL_AUCTION_SESSION[1]:
+        return "call_auction"
+    if MARKET_SESSIONS[0][0] <= t <= MARKET_SESSIONS[0][1]:
+        return "morning"
+    if MARKET_SESSIONS[0][1] < t < MARKET_SESSIONS[1][0]:
+        return "lunch_break"
+    if MARKET_SESSIONS[1][0] <= t <= MARKET_SESSIONS[1][1]:
+        return "afternoon"
+    return "closed"
+
+
+def _coerce_trade_date(value: date | datetime | str) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = str(value).strip()
+    if len(text) == 8 and text.isdigit():
+        return datetime.strptime(text, "%Y%m%d").date()
+    return date.fromisoformat(text[:10])
+
+
+def trading_days_between(
+    start_date: date,
+    end_date: date,
+    *,
+    extra_holidays: frozenset[date] | set[date] | None = None,
+    use_builtin_holidays: bool = True,
+) -> list[date]:
+    """返回 [start_date, end_date] 内按交易日历判定的全部交易日（含两端）。"""
+    if end_date < start_date:
+        return []
+    days: list[date] = []
+    cursor = start_date
+    while cursor <= end_date:
+        if is_trading_day(
+            cursor,
+            extra_holidays=extra_holidays,
+            use_builtin_holidays=use_builtin_holidays,
+        ):
+            days.append(cursor)
+        cursor += timedelta(days=1)
+    return days
+
+
+def validate_trade_dates(
+    trade_dates: Iterable[date | datetime | str],
+    *,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    extra_holidays: frozenset[date] | set[date] | None = None,
+    ignore_dates: Iterable[date | datetime | str] | None = None,
+    use_builtin_holidays: bool = True,
+) -> dict:
+    """校验日线交易日序列（4-6）：周末/午休/节假日/已知停牌不误报为缺口。
+
+    规则：
+      · 非交易日（周末 + 内置休市表 + ``extra_holidays``）列入 ``non_trading_dates``；
+      · ``missing_trading_days`` 只包含区间内「应为交易日、但输入缺失」的日期；
+        周末、休市日、``ignore_dates``（如停牌/数据源已知缺口）都不会被算进去；
+      · 区间默认取输入最小/最大日期，也可显式传 ``start_date``/``end_date``；
+      · 内置休市表只覆盖 2026 年：区间跨到未覆盖年份时 ``calendar_stale=True``，
+        此时缺口判定仅按工作日近似，调用方应传 ``extra_holidays``（如交易所日历）
+        或将该结果视为「未验证」，避免把未知年份的法定假日误报成数据缺口。
+    """
+    raw_dates = list(trade_dates)
+    coerced = [_coerce_trade_date(v) for v in raw_dates]
+    counts: dict[date, int] = {}
+    for day in coerced:
+        counts[day] = counts.get(day, 0) + 1
+    ordered = [day for day, _ in counts.items()]
+    sorted_dates = sorted(ordered)
+    unique = set(counts)
+
+    duplicates = sorted(day for day, n in counts.items() if n > 1)
+    ascending = all(
+        _coerce_trade_date(raw_dates[i]) < _coerce_trade_date(raw_dates[i + 1])
+        for i in range(len(raw_dates) - 1)
+    )
+
+    range_start = start_date or (sorted_dates[0] if sorted_dates else None)
+    range_end = end_date or (sorted_dates[-1] if sorted_dates else None)
+    ignored: set[date] = (
+        {_coerce_trade_date(v) for v in ignore_dates} if ignore_dates is not None else set()
+    )
+
+    non_trading = [
+        day
+        for day in sorted_dates
+        if not is_trading_day(
+            day,
+            extra_holidays=extra_holidays,
+            use_builtin_holidays=use_builtin_holidays,
+        )
+    ]
+    missing: list[date] = []
+    stale = False
+    if range_start is not None and range_end is not None and range_start <= range_end:
+        if use_builtin_holidays:
+            stale = any(
+                holiday_calendar_stale(date(year, 1, 1))
+                for year in range(range_start.year, range_end.year + 1)
+            )
+        for day in trading_days_between(
+            range_start,
+            range_end,
+            extra_holidays=extra_holidays,
+            use_builtin_holidays=use_builtin_holidays,
+        ):
+            if day not in unique and day not in ignored:
+                missing.append(day)
+
+    return {
+        "input_count": len(raw_dates),
+        "unique_count": len(sorted_dates),
+        "first_date": sorted_dates[0].isoformat() if sorted_dates else None,
+        "last_date": sorted_dates[-1].isoformat() if sorted_dates else None,
+        "duplicates": [day.isoformat() for day in duplicates],
+        "is_sorted_ascending": ascending,
+        "non_trading_dates": [day.isoformat() for day in non_trading],
+        "missing_trading_days": [day.isoformat() for day in missing],
+        "calendar_stale": stale,
+    }
