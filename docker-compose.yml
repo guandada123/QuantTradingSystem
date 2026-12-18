@@ -42,7 +42,9 @@ services:
       #   但**更新密钥即自动生效**，无需再改 compose。
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
-      - AUTO_EXECUTE_SIGNALS=true
+      # 2026-12-18（1-5）：安全默认关；此前这里硬编码 true，与 core/config.py 默认 False、.env.example false 不一致。
+      # 需要自动执行时显式设置环境变量 AUTO_EXECUTE_SIGNALS=true；/signal-execute 回执契约已由 #152 修正。
+      - AUTO_EXECUTE_SIGNALS=${AUTO_EXECUTE_SIGNALS:-false}
       - EXECUTION_API_KEY=${API_KEYS}
       - API_KEYS=${API_KEYS}  # 2026-08-13 打通: auth 读 API_KEYS, 供 Claw qts_client 走 X-API-Key
     depends_on:
