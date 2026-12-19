@@ -205,7 +205,7 @@ strategyService:
   replicas: 2
   image:
     repository: strategy-service
-    tag: "0.3.0"
+    tag: "0.3.1"
   service:
     port: 8000
     type: ClusterIP
@@ -239,7 +239,7 @@ executionService:
   replicas: 2
   image:
     repository: execution-service
-    tag: "0.3.0"
+    tag: "0.3.1"
   service:
     port: 8001
     type: ClusterIP
@@ -269,7 +269,7 @@ aiScheduler:
   replicas: 2
   image:
     repository: ai-scheduler
-    tag: "0.3.0"
+    tag: "0.3.1"
   service:
     port: 8002
     type: ClusterIP
@@ -304,7 +304,7 @@ dashboard:
   replicas: 2
   image:
     repository: dashboard
-    tag: "0.3.0"
+    tag: "0.3.1"
   service:
     port: 80
     type: ClusterIP

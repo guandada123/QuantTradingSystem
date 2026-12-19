@@ -71,7 +71,7 @@ spec:
               echo "RabbitMQ is ready!"
       containers:
         - name: execution-service
-          image: ghcr.io/guandada123/quanttradingsystem/execution-service:0.3.0
+          image: ghcr.io/guandada123/quanttradingsystem/execution-service:0.3.1
           imagePullPolicy: Always
           ports:
             - containerPort: 8001
