@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "QuantTradingSystem — 策略研究服务",
-    "description": "A股超短线量化交易系统 v2.0 · 策略研究微服务。\n\n## 核心功能\n- **股票池管理** — 多维度筛选（行业/市值/技术指标）\n- **交易信号生成** — 多策略信号（双均线金叉、MACD背离、放量突破）\n- **策略回测** — 历史数据回测，输出夏普比率/最大回撤/胜率\n- **AI 多智能体分析** — 基本面/技术面/情绪面/资金面四维分析\n\n## 数据源降级链路\ntdx (通达信·主) → tushare (备) → akshare (第二备) → 腾讯财经 (兜底)\n\n## 认证\n生产环境需 Bearer Token (JWT) 或 X-API-Key header。\n",
+    "description": "***REDACTED***",
     "version": "2.0.0"
   },
   "paths": {
@@ -241,7 +241,7 @@
           "Signals"
         ],
         "summary": "获取交易信号列表",
-        "description": "获取最近的交易信号，可按股票代码和信号类型筛选。置信度 ≥ 0.7 的信号为高置信度。",
+        "description": "从信号账本 signal_log 读取交易信号，可按股票代码、方向、策略和最低置信度筛选。confidence 为策略原始值（combo_confidence = |combo.signal|，可交易信号恒为 1.0），不是校准概率；详细定义见每条记录的 confidence_definition。",
         "operationId": "get_signals_api_v1_signals__get",
         "security": [
           {
@@ -283,10 +283,10 @@
                   "type": "null"
                 }
               ],
-              "description": "信号类型（可选）",
+              "description": "信号方向（可选）：BUY / SELL",
               "title": "Signal Type"
             },
-            "description": "信号类型（可选）"
+            "description": "信号方向（可选）：BUY / SELL"
           },
           {
             "name": "min_confidence",
@@ -301,6 +301,24 @@
               "title": "Min Confidence"
             },
             "description": "最低置信度阈值"
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "策略名（可选，默认 combo-vwm-bbr）",
+              "title": "Strategy"
+            },
+            "description": "策略名（可选，默认 combo-vwm-bbr）"
           },
           {
             "name": "limit",
@@ -343,6 +361,262 @@
         }
       }
     },
+    "/api/v1/signals/evidence": {
+      "get": {
+        "tags": [
+          "交易信号",
+          "Signals"
+        ],
+        "summary": "获取点时证据账本列表",
+        "description": "读取 evidence_log（5-1）：信号所依据的输入证据快照（原文样本可回源、point_in_time 信息可得时间、pit_status=exact/derived_fallback/missing）。可按 ts_code / signal_id / evidence_type 过滤。",
+        "operationId": "get_signal_evidence_list_api_v1_signals_evidence_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ts_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "证券代码（可选）",
+              "title": "Ts Code"
+            },
+            "description": "证券代码（可选）"
+          },
+          {
+            "name": "signal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "关联信号 signal_id（UUID，可选）",
+              "title": "Signal Id"
+            },
+            "description": "关联信号 signal_id（UUID，可选）"
+          },
+          {
+            "name": "evidence_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "证据类型（可选）",
+              "title": "Evidence Type"
+            },
+            "description": "证据类型（可选）"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "返回数量上限",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "返回数量上限"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Signal Evidence List Api V1 Signals Evidence Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signals/evidence/{evidence_id}": {
+      "get": {
+        "tags": [
+          "交易信号",
+          "Signals"
+        ],
+        "summary": "获取单条点时证据详情",
+        "description": "按 evidence_id（UUID）读取证据记录、原文样本（raw_sample）与 content_hash 校验值。",
+        "operationId": "get_signal_evidence_detail_api_v1_signals_evidence__evidence_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Signal Evidence Detail Api V1 Signals Evidence  Evidence Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signals/outcomes": {
+      "get": {
+        "tags": [
+          "交易信号",
+          "Signals"
+        ],
+        "summary": "获取信号胜率对账（T+1/T+3/T+5）",
+        "description": "按 strategy × confidence 分档汇总 signal_log 在 T+N 的胜率与调整后收益。结算口径：信号日收盘价为基准、信号日后第 N 个交易日收盘价结算；样本量不足（n<min_samples）标 low_sample=true；当前 confidence 为二值，分档无区分度。",
+        "operationId": "get_signal_outcomes_api_v1_signals_outcomes_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "horizon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "结算周期（交易日）：1 / 3 / 5",
+              "default": 1,
+              "title": "Horizon"
+            },
+            "description": "结算周期（交易日）：1 / 3 / 5"
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "策略名（可选）",
+              "title": "Strategy"
+            },
+            "description": "策略名（可选）"
+          },
+          {
+            "name": "min_samples",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 1,
+              "description": "低于该样本量标记 low_sample",
+              "default": 10,
+              "title": "Min Samples"
+            },
+            "description": "低于该样本量标记 low_sample"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Signal Outcomes Api V1 Signals Outcomes Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/signals/{signal_id}": {
       "get": {
         "tags": [
@@ -350,7 +624,7 @@
           "Signals"
         ],
         "summary": "获取信号详情",
-        "description": "获取指定信号的详细分析结果，包括触发因素和关联指标。",
+        "description": "按 signal_id（UUID）读取信号账本单条记录及其原始信号分析（raw_signal）。",
         "operationId": "get_signal_detail_api_v1_signals__signal_id__get",
         "security": [
           {
@@ -3001,38 +3275,16 @@
         }
       }
     },
-    "/{filename}": {
+    "/": {
       "get": {
-        "summary": "Serve Dashboard",
-        "description": "Dashboard 静态文件 — 所有 API 路由优先匹配，未匹配走此兜底",
-        "operationId": "serve_dashboard__filename__get",
-        "parameters": [
-          {
-            "name": "filename",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Filename"
-            }
-          }
-        ],
+        "summary": "Root",
+        "operationId": "root__get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
               }
             }
           }
