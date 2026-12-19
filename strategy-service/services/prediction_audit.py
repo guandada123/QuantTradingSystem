@@ -52,8 +52,11 @@ def _clean_closes(bars: list[dict[str, Any]]) -> list[tuple[str, float]]:
         if not isinstance(bar, dict):
             continue
         day = str(bar.get("trade_date") or "").replace("-", "")
+        close_raw = bar.get("close")
+        if close_raw is None:
+            continue
         try:
-            close = float(bar.get("close"))
+            close = float(close_raw)
         except (TypeError, ValueError):
             continue
         if day and close > 0:
