@@ -163,7 +163,7 @@ precommit-install:  ## 安装 pre-commit git hooks
 # ─── 启动服务 ──────────────────────────────────────────────────────────────────
 
 start:  ## 通过 docker-compose 启动所有服务
-	cd $(PROJECT_DIR) && docker compose up -d
+	cd $(PROJECT_DIR) && docker compose --profile microservices --profile infra --profile web --profile monitoring up -d
 	@echo "等待服务就绪..."
 	@sleep 15
 	@for port in 8000 8001 8002 3000; do \

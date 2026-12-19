@@ -79,6 +79,8 @@ spec:
           env:
             - name: ENVIRONMENT
               value: "prod"
+            - name: TZ
+              value: "Asia/Shanghai"
           envFrom:
             - configMapRef:
                 name: quant-config

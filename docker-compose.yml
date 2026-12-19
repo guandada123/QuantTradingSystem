@@ -31,7 +31,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - QUESTDB_URL=http://questdb:8812
       - RABBITMQ_URL=amqp://${RABBITMQ_USER:-quant_user}:${RABBITMQ_PASSWORD:-quant_pass}@rabbitmq:5672
-      - AKSHARE_TOKEN=${AKSHARE_TOKEN}
+      - AKSHARE_TOKEN=${AKSHARE_TOKEN:-}
       - TUSHARE_TOKEN=${TUSHARE_TOKEN}
       - FEISHU_WEBHOOK=${FEISHU_WEBHOOK}
       # AI 密钥接线（2026-10-11 审计补）：此前 strategy-service **完全没注入 AI 密钥**
@@ -42,6 +42,7 @@ services:
       #   但**更新密钥即自动生效**，无需再改 compose。
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       # 2026-12-18（1-5）：安全默认关；此前这里硬编码 true，与 core/config.py 默认 False、.env.example false 不一致。
       # 需要自动执行时显式设置环境变量 AUTO_EXECUTE_SIGNALS=true；/signal-execute 回执契约已由 #152 修正。
       - AUTO_EXECUTE_SIGNALS=${AUTO_EXECUTE_SIGNALS:-false}
@@ -101,9 +102,10 @@ services:
       - RABBITMQ_URL=amqp://${RABBITMQ_USER:-quant_user}:${RABBITMQ_PASSWORD:-quant_pass}@rabbitmq:5672
       - MINIQMT_USER=${MINIQMT_USER}
       - MINIQMT_PASSWORD=${MINIQMT_PASSWORD}
-      - QMT_BRIDGE_URL=${QMT_BRIDGE_URL}
+      - QMT_BRIDGE_URL=${QMT_BRIDGE_URL:-}
       - FEISHU_WEBHOOK=${FEISHU_WEBHOOK}
-      - ALLOW_OFF_HOURS_TRADING=true
+      # 2026-12-19（2-6/Q4）：默认关闭非交易时段下单，与 k8s/helm 的 false 对齐；显式设置环境变量可开启
+      - ALLOW_OFF_HOURS_TRADING=${ALLOW_OFF_HOURS_TRADING:-false}
       - API_KEYS=${API_KEYS}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY}
     depends_on:

@@ -9,6 +9,7 @@ global:
   imageRegistry: ghcr.io/guandada123/quanttradingsystem
   imagePullPolicy: IfNotPresent
   environment: dev  # dev | staging | prod
+  timezone: Asia/Shanghai  # 容器时区（与 compose 一致，避免 UTC 落库日期偏移）
 
   # 通用标签
   labels:

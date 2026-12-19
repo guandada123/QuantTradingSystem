@@ -38,6 +38,7 @@ EXPECTED_REPO_URL = "https://github.com/guandada123/QuantTradingSystem"
 APP_SERVICES = ("strategy-service", "execution-service", "ai-scheduler", "dashboard")
 MICROSERVICES = ("strategy-service", "execution-service", "ai-scheduler")
 REQUIRED_SECRET_KEYS = ("JWT_SECRET_KEY", "API_KEYS", "STRATEGY_SERVICE_API_KEY")
+EXPECTED_TIMEZONE = "Asia/Shanghai"
 ALLOWED_TAG_RE = re.compile(r"^(?:0\.3\.\d+|[0-9a-f]{7,40})$")
 STATIC_MANIFEST_NAMES = (
     "strategy-service.yaml",
@@ -127,15 +128,14 @@ def validate_rendered_docs(
             for item in body.get("env") or []
             if isinstance(item, dict) and item.get("name")
         }
-        if (
-            dep in MICROSERVICES
-            and container == dep
-            and env.get("ENVIRONMENT") != expected_environment
-        ):
-            errors.append(
-                f"[{label}] {dep} ENVIRONMENT={env.get('ENVIRONMENT')!r}，"
-                f"期望 {expected_environment!r}"
-            )
+        if dep in MICROSERVICES and container == dep:
+            if env.get("ENVIRONMENT") != expected_environment:
+                errors.append(
+                    f"[{label}] {dep} ENVIRONMENT={env.get('ENVIRONMENT')!r}，"
+                    f"期望 {expected_environment!r}"
+                )
+            if env.get("TZ") != EXPECTED_TIMEZONE:
+                errors.append(f"[{label}] {dep} TZ={env.get('TZ')!r}，期望 {EXPECTED_TIMEZONE!r}")
 
     for dep in MICROSERVICES:
         doc = deployments.get(dep)
@@ -267,7 +267,10 @@ def _baseline_docs(environment: str = "prod") -> list[dict[str, Any]]:
             "env": [],
         }
         if svc in MICROSERVICES:
-            container["env"] = [{"name": "ENVIRONMENT", "value": environment}]
+            container["env"] = [
+                {"name": "ENVIRONMENT", "value": environment},
+                {"name": "TZ", "value": EXPECTED_TIMEZONE},
+            ]
             container["envFrom"] = [
                 {"configMapRef": {"name": "quant-config"}},
                 {"secretRef": {"name": "quant-secrets"}},
@@ -384,6 +387,11 @@ def run_self_test() -> list[str]:
         lambda d: _container(d, "ai-scheduler")["env"][0].update({"value": "dev"}),
     )
     case(
+        "wrong_timezone",
+        "TZ",
+        lambda d: _container(d, "execution-service")["env"][1].update({"value": "UTC"}),
+    )
+    case(
         "auto_execute_not_false",
         "AUTO_EXECUTE_SIGNALS",
         lambda d: _configmap_doc(d)["data"].update({"AUTO_EXECUTE_SIGNALS": "true"}),
@@ -424,7 +432,7 @@ def main(argv: list[str] | None = None) -> int:
             for item in failures:
                 print(f"  - {item}")
             return 1
-        print("✅ self-test: 13/13 变异用例均被对应断言击中")
+        print("✅ self-test: 14/14 变异用例均被对应断言击中")
         return 0
 
     if args.helm_dev is None or args.helm_prod is None:
