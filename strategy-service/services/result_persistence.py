@@ -88,6 +88,7 @@ class ResultPersistence:
                 "monthly_returns": result_dict.get("monthly_returns", []),
                 "trades": result_dict.get("trades", []),
                 "statistics": result_dict.get("statistics"),
+                "cost_sensitivity": result_dict.get("cost_sensitivity"),
                 "alpha": metrics.get("alpha"),
                 "beta": metrics.get("beta"),
                 "volatility": metrics.get("volatility"),
