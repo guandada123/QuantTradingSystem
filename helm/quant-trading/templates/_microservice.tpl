@@ -96,6 +96,8 @@ spec:
               value: {{ .port | quote }}
             - name: ENVIRONMENT
               value: {{ .context.Values.global.environment | quote }}
+            - name: TZ
+              value: {{ .context.Values.global.timezone | default "Asia/Shanghai" | quote }}
             {{- range $k, $v := .env }}
             - name: {{ $k }}
               value: {{ $v | quote }}
