@@ -816,6 +816,23 @@ def main() -> int:
             logger.warning("信号账本写入未完成: %s", ledger.get("error", "unknown"))
     except Exception as exc:  # noqa: BLE001
         logger.warning("信号账本写入异常（不影响报告输出）: %s", type(exc).__name__)
+
+    # 5c. 点时证据账本（5-1）：记录信号输入证据快照（point_in_time / 原文样本可回源）；
+    # 写库失败只告警，不改变报告文件、共享目录同步与退出码契约。
+    try:
+        from services.evidence_ledger import persist_report_evidence
+
+        evidence = persist_report_evidence(report)
+        if evidence.get("status") == "ok":
+            logger.info(
+                "证据账本: inserted=%d skipped=%d",
+                evidence.get("inserted", 0),
+                evidence.get("skipped", 0),
+            )
+        else:
+            logger.warning("证据账本写入未完成: %s", evidence.get("error", "unknown"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("证据账本写入异常（不影响报告输出）: %s", type(exc).__name__)
     logger.info(
         "摘要: %d BUY / %d SELL / %d HOLD（有效 %d / 无数据 %d / 共 %d）",
         summary["buy_signals"],
