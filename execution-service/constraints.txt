@@ -55,7 +55,7 @@ httpx==0.28.1
 idna==3.22
 multidict==7.3.0
 opentelemetry-api==1.46.2
-pamqp==5.0.0
+pamqp==6.0.0
 prometheus_client==0.26.0
 propcache==0.5.4
 psycopg2-binary==2.9.13
