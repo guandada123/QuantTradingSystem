@@ -22,7 +22,7 @@ bandit==1.9.4
 beautifulsoup4==4.15.0
 bs4==0.0.2
 build==1.5.0
-cachetools==7.1.4
+cachetools==8.0.5
 certifi==2026.10.23
 cffi==2.0.0
 cfgv==3.5.0
