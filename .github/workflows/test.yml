@@ -69,6 +69,14 @@ jobs:
           # （Docker 构建在本地用清华源是对的，两处场景不同）
           pip install --dry-run --quiet -r strategy-service/requirements.pinned.txt
           echo "✅ requirements.pinned.txt 依赖可解析（镜像可重建）"
+      - name: Verify service constraint files are installable
+        # 2026-12-19（2-1）：与 strategy pin 同理，execution/ai-scheduler 的 constraints
+        # 也是镜像真源（全闭包），同样用 dry-run 验证可解析；版本一致性由
+        # security-scan 的 `scripts/sync_requirements_lock.py --check` 校验。
+        run: |
+          pip install --dry-run --quiet -c execution-service/constraints.txt -e ".[execution,shared]"
+          pip install --dry-run --quiet -c ai-scheduler/constraints.txt -e ".[ai-scheduler,shared]"
+          echo "✅ execution / ai-scheduler constraints 依赖可解析（镜像可重建）"
       - name: Ruff lint
         run: ruff check . --config ${{ env.RUFF_CONFIG }}
       - name: Ruff format check
