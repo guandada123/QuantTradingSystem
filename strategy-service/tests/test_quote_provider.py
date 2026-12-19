@@ -417,7 +417,7 @@ class TestAKShareQuoteProvider:
         }.get(k, 0)
         mock_df.iloc = MagicMock()
         mock_df.iloc.__getitem__.return_value = mock_row
-        self._mock_ak.stock_zh_index_spot_em.return_value = mock_df
+        self._mock_ak.index_zh_spot_em.return_value = mock_df
 
         results = akshare_provider.get_index_realtime(["000001.SH"])
         assert len(results) >= 1
@@ -456,14 +456,14 @@ class TestSystemicErrorPropagation:
 
     def test_akshare_raises_on_connection_error(self, akshare_provider):
         """网络不通必须上抛，否则降级链无法冷却该源"""
-        self._mock_ak.stock_zh_index_spot_em.side_effect = self.CONN_ERR
+        self._mock_ak.index_zh_spot_em.side_effect = self.CONN_ERR
 
         with pytest.raises(ConnectionError):
             akshare_provider.get_index_realtime(["000001.SH"])
 
     def test_akshare_swallows_business_error(self, akshare_provider):
         """业务性错误仍返回空，让降级链换个源继续试（不触发冷却）"""
-        self._mock_ak.stock_zh_index_spot_em.side_effect = self.BIZ_ERR
+        self._mock_ak.index_zh_spot_em.side_effect = self.BIZ_ERR
 
         results = akshare_provider.get_index_realtime(["000001.SH"])
 

@@ -103,7 +103,7 @@ class DataFetcher:
             code = benchmark.replace(".SH", "").replace(".SZ", "").replace(".BJ", "")
             suffix = ".SH" if ".SH" in benchmark else ".SZ"
             ak_symbol = f"sh{code}" if suffix == ".SH" else f"sz{code}"
-            df = ak.stock_zh_index_daily(symbol=ak_symbol)
+            df = ak.index_zh_daily_sina(symbol=ak_symbol)
             if df is not None and not df.empty:
                 result = []
                 for _, row in df.iterrows():

@@ -22,7 +22,7 @@ def _probe_akshare_online() -> bool:
     import akshare as ak
 
     # 轻量调用，避免 stock_zh_index_spot_em 远端断连
-    df = ak.stock_zh_index_daily(symbol="sh000001")
+    df = ak.index_zh_daily_sina(symbol="sh000001")
     return len(df) > 0
 
 
