@@ -798,6 +798,24 @@ def main() -> int:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2))
     logger.info("信号输出: %s", output_path)
+
+    # 5b. 信号账本（3-1a 影子账本）：按幂等键写入 signal_log（BUY/SELL 才入账）；
+    # 写库失败只告警，不改变报告文件、共享目录同步与退出码契约。
+    try:
+        from services.signal_ledger import persist_report_signals
+
+        ledger = persist_report_signals(report)
+        if ledger.get("status") == "ok":
+            logger.info(
+                "信号账本: inserted=%d skipped=%d run_id=%s",
+                ledger.get("inserted", 0),
+                ledger.get("skipped", 0),
+                ledger.get("run_id", ""),
+            )
+        else:
+            logger.warning("信号账本写入未完成: %s", ledger.get("error", "unknown"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("信号账本写入异常（不影响报告输出）: %s", type(exc).__name__)
     logger.info(
         "摘要: %d BUY / %d SELL / %d HOLD（有效 %d / 无数据 %d / 共 %d）",
         summary["buy_signals"],
