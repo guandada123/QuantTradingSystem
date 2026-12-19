@@ -18,6 +18,8 @@
 - **不 UPDATE / DELETE** 既有 `backtest_results`（54 行）、`backtest_reports`（97 行）、`walk_forward_results`（0 行）。旧行保持原样，读取时按版本字段动态标记失效。
 - 2026-12-18 已导出旧产物只读快照：`.quant-desk/artifacts/backtest-legacy-snapshot-20261218.json`（工作区内，含全表数据与 sha256）。
 - 旧结果不得与新口径结果混算比较、不得作为当前策略绩效结论引用；重算/重优化决策见实施计划 5-6 与 Q6。
+- 5-6 历史回算（同一份数据上旧/新引擎对照 + 2.1 新基线 + 旧个股参数重优化评估）见
+  `docs/backtest-recompute-2026-12-19.md`；重算同样只读，不修改上述旧行。
 
 ## 3. 个股最优参数（`stock_vwm_params.json` / `stock_bbr_params.json`）
 
