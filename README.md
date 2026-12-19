@@ -61,7 +61,7 @@ nginx -c /path/to/monitoring/nginx-local.conf
 | DEEPSEEK_API_KEY | AI分析模型 | https://platform.deepseek.com |
 | FEISHU_WEBHOOK | 飞书告警通知 | 飞书群机器人 |
 
-## API端点（共93个：strategy 59 / execution 23 / ai-scheduler 11）
+## API端点（共96个：strategy 62 / execution 23 / ai-scheduler 11）
 
 | 分组 | 端点 | 说明 |
 |------|------|------|
@@ -78,7 +78,7 @@ nginx -c /path/to/monitoring/nginx-local.conf
 | 📋 交易 | `GET /api/v1/trades/stats` | 交易统计 |
 | 💬 WebSocket | `ws://localhost:8000/ws` | 实时行情推送 |
 
-完整 93 个端点清单见 `docs/api/README.md` 与 `docs/api/*.json`（按 OpenAPI `paths` 路径计数）。
+完整 96 个端点清单见 `docs/api/README.md` 与 `docs/api/*.json`（按 OpenAPI `paths` 路径计数）。
 
 ## AI模型调度
 
@@ -103,7 +103,7 @@ nginx -c /path/to/monitoring/nginx-local.conf
 
 ```bash
 cd strategy-service
-pytest tests/ -v          # strategy-service 1614 个测试用例（最近本地结果：1611 passed, 3 skipped）
+pytest tests/ -v          # strategy-service 1769 个测试用例（最近本地结果：1766 passed, 3 skipped）
 ```
 
 ## 技术栈
