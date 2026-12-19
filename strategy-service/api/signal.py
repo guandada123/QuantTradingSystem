@@ -11,10 +11,11 @@ Endpoints:
 
 import logging
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from models.database import get_db
 from pydantic import BaseModel, ConfigDict, Field
 from repositories import signal_log_repo
+from services.signal_outcomes import summarize_outcomes
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -117,6 +118,40 @@ async def get_signals(
             "ledger": {"table_ready": True},
         },
     }
+
+
+@router.get(
+    "/outcomes",
+    response_model=dict,
+    summary="获取信号胜率对账（T+1/T+3/T+5）",
+    description=(
+        "按 strategy × confidence 分档汇总 signal_log 在 T+N 的胜率与调整后收益。"
+        "结算口径：信号日收盘价为基准、信号日后第 N 个交易日收盘价结算；"
+        "样本量不足（n<min_samples）标 low_sample=true；当前 confidence 为二值，分档无区分度。"
+    ),
+)
+async def get_signal_outcomes(
+    horizon: int = Query(1, description="结算周期（交易日）：1 / 3 / 5"),
+    strategy: str | None = Query(None, description="策略名（可选）"),
+    min_samples: int = Query(10, ge=1, le=10000, description="低于该样本量标记 low_sample"),
+    db: Session = Depends(get_db),
+):
+    """信号胜率对账汇总。"""
+    if horizon not in (1, 3, 5):
+        raise HTTPException(status_code=422, detail="horizon 仅支持 1 / 3 / 5")
+    try:
+        data = summarize_outcomes(db, horizon=horizon, strategy=strategy, min_samples=min_samples)
+    except SQLAlchemyError as exc:
+        logger.warning("信号胜率对账查询失败: %s", type(exc).__name__)
+        return {
+            "code": 0,
+            "data": {
+                "horizon_days": horizon,
+                "groups": [],
+                "ledger": _ledger_unavailable(exc),
+            },
+        }
+    return {"code": 0, "data": data}
 
 
 @router.get(

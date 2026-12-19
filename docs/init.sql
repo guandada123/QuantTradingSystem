@@ -745,3 +745,34 @@ CREATE INDEX IF NOT EXISTS ix_signal_log_trade_date ON signal_log (trade_date);
 CREATE INDEX IF NOT EXISTS ix_signal_log_ts_code ON signal_log (ts_code);
 CREATE INDEX IF NOT EXISTS ix_signal_log_trade_date_strategy ON signal_log (trade_date, strategy_name);
 COMMENT ON TABLE signal_log IS '信号账本（影子，3-1a）：幂等键唯一，不关联实盘账户';
+
+-- ════════════════════════════════════════════════════════════════════
+-- 2026-12-19 信号胜率对账（3-1b）：signal_outcomes（T+1/T+3/T+5 按 daily_quote 结算）
+-- 迁移脚本：docs/migrations/2026-12-19_signal_outcomes.sql
+-- ════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS signal_outcomes (
+    id SERIAL PRIMARY KEY,
+    outcome_id UUID NOT NULL UNIQUE,
+    signal_id UUID NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    trade_date DATE NOT NULL,
+    ts_code VARCHAR(20) NOT NULL,
+    strategy_name VARCHAR(50) NOT NULL,
+    strategy_version VARCHAR(20) NOT NULL,
+    direction VARCHAR(10) NOT NULL,
+    confidence NUMERIC(6,4),
+    base_date DATE,
+    base_close NUMERIC(12,4),
+    settle_date DATE,
+    settle_close NUMERIC(12,4),
+    raw_return NUMERIC(12,6),
+    adjusted_return NUMERIC(12,6),
+    is_win BOOLEAN,
+    status VARCHAR(16) NOT NULL,
+    computed_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now(),
+    CONSTRAINT uq_signal_outcome_signal_horizon UNIQUE (signal_id, horizon_days)
+);
+CREATE INDEX IF NOT EXISTS ix_signal_outcomes_signal_id ON signal_outcomes (signal_id);
+CREATE INDEX IF NOT EXISTS ix_signal_outcomes_trade_date ON signal_outcomes (trade_date);
+CREATE INDEX IF NOT EXISTS ix_signal_outcomes_horizon_strategy ON signal_outcomes (horizon_days, strategy_name);
+COMMENT ON TABLE signal_outcomes IS '信号胜率对账（3-1b）：T+1/T+3/T+5 按 daily_quote 结算，幂等唯一(signal_id,horizon_days)';
