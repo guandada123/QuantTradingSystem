@@ -80,6 +80,8 @@ nginx -c /path/to/monitoring/nginx-local.conf
 
 完整 96 个端点清单见 `docs/api/README.md` 与 `docs/api/*.json`（按 OpenAPI `paths` 路径计数）。
 
+账户与持仓数据来源（`REAL_001`/`SIM_001` ↔ Claw 组合文件、同步链路、隔离审计记录与影子边界）见 `docs/account-source-map.md`。
+
 ## AI模型调度
 
 系统根据任务复杂度自动选择Flash或Pro模型，降低使用成本：
