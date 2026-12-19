@@ -194,8 +194,8 @@ class TestCheckDataSourceOnline:
         mock_ak = MagicMock()
         mock_df = MagicMock()
         mock_df.__len__.return_value = 5
-        # 源码探活接口已从 stock_zh_index_spot_em 换成更轻量的 stock_zh_index_daily
-        mock_ak.stock_zh_index_daily.return_value = mock_df
+        # 源码探活接口已随 akshare 1.20.44 更名：stock_zh_index_daily → index_zh_daily_sina（原 stock_zh_index_spot_em 时代）
+        mock_ak.index_zh_daily_sina.return_value = mock_df
 
         with patch.dict("sys.modules", {"akshare": mock_ak}):
             result = await monitor.check_data_source_online("akshare")
@@ -208,7 +208,7 @@ class TestCheckDataSourceOnline:
         mock_ak = MagicMock()
         mock_df = MagicMock()
         mock_df.__len__.return_value = 0
-        mock_ak.stock_zh_index_daily.return_value = mock_df
+        mock_ak.index_zh_daily_sina.return_value = mock_df
 
         with patch.dict("sys.modules", {"akshare": mock_ak}):
             result = await monitor.check_data_source_online("akshare")
@@ -219,7 +219,7 @@ class TestCheckDataSourceOnline:
         """akshare 抛异常 → 返回 False (line 98-101)"""
         monitor = DataQualityMonitor()
         mock_ak = MagicMock()
-        mock_ak.stock_zh_index_daily.side_effect = Exception("network error")
+        mock_ak.index_zh_daily_sina.side_effect = Exception("network error")
 
         with patch.dict("sys.modules", {"akshare": mock_ak}):
             result = await monitor.check_data_source_online("akshare")
@@ -250,7 +250,7 @@ class TestCheckDataSourceOnline:
         mock_ak = MagicMock()
         mock_df = MagicMock()
         mock_df.__len__.return_value = 3
-        mock_ak.stock_zh_index_spot_em.return_value = mock_df
+        mock_ak.index_zh_spot_em.return_value = mock_df
 
         labels_call_count_before = len(mprom.Gauge.return_value.labels.call_args_list)
 
@@ -263,7 +263,7 @@ class TestCheckDataSourceOnline:
     async def test_slow_probe_does_not_block_event_loop(self):
         """回归（2026-11-25 误报根因）：同步阻塞的探活必须在线程池里跑。
 
-        旧实现直接在事件循环里调 `ak.stock_zh_index_daily`，sina 不可达时整条
+        旧实现直接在事件循环里调 `ak.index_zh_daily_sina`（旧名 stock_zh_index_daily），sina 不可达时整条
         FastAPI 事件循环被挂住（实测 78s 零日志），`/health` 无法响应 → 健康探针
         两次 10s 超时 → 误报「🚨 服务宕机: strategy-service」。
 
@@ -287,7 +287,7 @@ class TestCheckDataSourceOnline:
             heartbeat_done.set()
 
         mock_ak = MagicMock()
-        mock_ak.stock_zh_index_daily.side_effect = _slow_call
+        mock_ak.index_zh_daily_sina.side_effect = _slow_call
 
         with patch.dict("sys.modules", {"akshare": mock_ak}):
             hb = asyncio.create_task(heartbeat())
@@ -320,7 +320,7 @@ class TestCheckDataSourceOnline:
             return df
 
         mock_ak = MagicMock()
-        mock_ak.stock_zh_index_daily.side_effect = _hang
+        mock_ak.index_zh_daily_sina.side_effect = _hang
 
         with patch.dict("sys.modules", {"akshare": mock_ak}):
             result = await monitor.check_data_source_online("akshare")

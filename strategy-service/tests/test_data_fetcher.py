@@ -517,7 +517,7 @@ class TestDataFetcherFetchBenchmark:
 
         # 注入 mock akshare，让 import akshare as ak 能找到
         mock_ak = types.ModuleType("akshare")
-        mock_ak.stock_zh_index_daily = MagicMock(return_value=mock_df)
+        mock_ak.index_zh_daily_sina = MagicMock(return_value=mock_df)
 
         with (
             patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),
@@ -551,7 +551,7 @@ class TestDataFetcherFetchBenchmark:
         fetcher = DataFetcher(config=config)
 
         mock_ak = types.ModuleType("akshare")
-        mock_ak.stock_zh_index_daily = MagicMock(side_effect=ValueError("API 调用失败"))
+        mock_ak.index_zh_daily_sina = MagicMock(side_effect=ValueError("API 调用失败"))
 
         with (
             patch("services.data_fetcher.fetcher.fetch_kline_tencent", return_value=[]),

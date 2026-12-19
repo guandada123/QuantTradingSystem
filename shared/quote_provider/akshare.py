@@ -142,7 +142,7 @@ class AKShareQuoteProvider(QuoteProvider):
                 return [self._empty_index(c) for c in (index_codes or self.DEFAULT_INDEX_CODES)]
 
             def _fetch():
-                return ak.stock_zh_index_spot_em()
+                return ak.index_zh_spot_em()
 
             df = self._call_with_resilience("get_index_realtime", _fetch)
 
@@ -189,7 +189,7 @@ class AKShareQuoteProvider(QuoteProvider):
             code = ts_code.replace(".SH", "").replace(".SZ", "").replace(".BJ", "")
 
             def _fetch():
-                return ak.stock_zh_a_hist(
+                return ak.stock_zh_a_hist_em(
                     symbol=code,
                     period="daily",
                     start_date=start_date or "19000101",

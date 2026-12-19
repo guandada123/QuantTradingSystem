@@ -274,7 +274,7 @@ async def lifespan(app: FastAPI):
         #    项目代码里除本处自检外没有任何业务调用它，其余全是测试 mock）；
         # ② 启动少阻塞约 5.5s（P1 失败耗时 5.8s vs P2 成功 0.26s）；
         # ③ 与 data_quality 的判据一致，不会出现「探活说好、自检说坏」的双口径。
-        _ = ak.stock_zh_index_daily(symbol="sh000001")
+        _ = ak.index_zh_daily_sina(symbol="sh000001")
         logger.info("数据源(AkShare)连通性检查通过")
     except Exception as ds_e:
         # 2026-11-26 修：`except ... as ds_e` 之后 ds_e 已被清空，下面再引用必然

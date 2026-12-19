@@ -163,7 +163,7 @@ def _run_startup_probe(exc: BaseException, monkeypatch) -> list[dict]:
     def _boom(**_kwargs):
         raise exc
 
-    fake_ak.stock_zh_index_daily = _boom
+    fake_ak.index_zh_daily_sina = _boom
     monkeypatch.setitem(sys.modules, "akshare", fake_ak)
 
     import services.feishu_alert as fa
