@@ -4,23 +4,26 @@
 ```
 docs/api/
   ├── index.html                  # 聚合门户，含 3 个 swagger-ui 实例
-  ├── strategy-service.json       # 策略研究服务 OpenAPI 3.0 (46 端点)
+  ├── strategy-service.json       # 策略研究服务 OpenAPI 3.0 (59 端点)
   ├── execution-service.json      # 交易执行服务 OpenAPI 3.0 (23 端点)
-  └── ai-scheduler.json           # AI 调度器 OpenAPI 3.0 (10 端点)
+  └── ai-scheduler.json           # AI 调度器 OpenAPI 3.0 (11 端点)
 
 dashboard/api-docs.html           # 前端已有 swagger-ui 页面（增强后支持静态回退）
 
 scripts/generate_openapi_specs.py # 自动从运行服务拉取 spec
 ```
 
-## 3 服务路由统计
+## 3 服务路由统计（按路径数，2026-12-19 重生成）
 
-| 服务 | 版本 | 端点 | 模块 | 标签 |
-|------|------|:----:|:----:|------|
-| strategy-service | 2.0.0 | 46 | 11 | 股票/信号/回测/AI/账户/交易/调度/策略/执行/配置 |
-| execution-service | 1.1.0 | 23 | 3 | 订单/持仓/风控 |
-| ai-scheduler | 1.0.0 | 10 | 1 | 系统/调度任务 |
-| **合计** | — | **79** | **15** | |
+| 服务 | 版本 | 端点 | 说明 |
+|------|------|:----:|------|
+| strategy-service | 2.0.0 | 59 | 股票/信号/回测/AI/账户/交易/调度/策略/执行/配置等 |
+| execution-service | 1.1.0 | 23 | 订单/持仓/风控 |
+| ai-scheduler | 1.0.0 | 11 | 系统/调度任务 |
+| **合计** | — | **93** | |
+
+> 口径：按 OpenAPI `paths` 的路径条数计数（不按 HTTP 方法数）。
+> strategy-service 若有响应脱敏中间件改写 `/openapi.json`，应使用应用对象 `app.openapi()` 直接导出，避免 `description` 被替换成 `***REDACTED***`。
 
 ## 访问方式
 
@@ -29,7 +32,7 @@ scripts/generate_openapi_specs.py # 自动从运行服务拉取 spec
 
 ### Docker 环境
 ```bash
-docker-compose up -d dashboard
+docker compose --profile microservices --profile web --profile infra up -d
 ```
 然后访问 `http://localhost:3000/api-docs.html`
 
