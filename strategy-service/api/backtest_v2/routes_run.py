@@ -217,6 +217,8 @@ async def run_backtest(request: Request):
                 base_commission_rate=float(commission_rate),
                 base_slippage=float(slippage),
             ),
+            # 3-6：独立 Decimal 账本重算对账（每次回测自检结果）
+            "ledger_reconciliation": getattr(result, "ledger_reconciliation", {}),
             "data_source": "tencent",
         }
 
@@ -287,6 +289,7 @@ async def get_backtest_detail(backtest_id: str):
             "trades": details.get("trades", []),
             "statistics": details.get("statistics"),
             "cost_sensitivity": details.get("cost_sensitivity"),
+            "ledger_reconciliation": details.get("ledger_reconciliation"),
         }
         # 将基础指标也放入 metrics 字段
         response_data["metrics"] = _build_response_metrics(

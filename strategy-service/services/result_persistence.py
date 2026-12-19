@@ -89,6 +89,7 @@ class ResultPersistence:
                 "trades": result_dict.get("trades", []),
                 "statistics": result_dict.get("statistics"),
                 "cost_sensitivity": result_dict.get("cost_sensitivity"),
+                "ledger_reconciliation": result_dict.get("ledger_reconciliation"),
                 "alpha": metrics.get("alpha"),
                 "beta": metrics.get("beta"),
                 "volatility": metrics.get("volatility"),
