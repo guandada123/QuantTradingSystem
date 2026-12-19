@@ -42,14 +42,19 @@
 | pandas | 2.3.3 | 3.1.1 | strategy（根依赖） | **大版本（专项评估）** |
 | cachetools | 7.2.6 | 8.0.0 | strategy | **大版本（专项评估）** |
 
-### 2026-12-19 后续进展（已按 Q8 流程落地三包）
+### 2026-12-19 后续进展（已按 Q8 流程落地：三包 + akshare）
 
 - 已升级：**pydantic 2.14.0 → 2.14.4**（pydantic-core 2.50.0 → 2.50.5）、**websockets 17.3 → 17.4**（三服务）、**greenlet 3.5.3 → 3.5.6**（execution）。
   同步更新根 `uv.lock` / `requirements.lock` 与三服务 pin；`python3 scripts/sync_requirements_lock.py --check` 通过
   （189 包；strategy 145 / execution 42 / ai-scheduler 34）；CI lint 同款 `pip install --dry-run` 三条命令均 rc=0。
 - 实测（本地各服务 venv 升级到新版本后）：strategy-service **1766 passed / 3 skipped**；execution-service **656 passed**；
   ai-scheduler **275 passed**；`mypy strategy-service/` **0 issues**（189 files）；`ruff check .` 通过。
-- 仍待协调升级：akshare（1.19.1 → 1.20.x）、openai（3.36.0 → 3.x，注意 3.74 引入 httpx2/httpcore2 等闭包变化，需专项回归）；
+- 已升级（后续）：**akshare 1.19.1 → 1.20.81**（strategy）。根 `uv.lock` 移除 `akracer` / `jsonpath` / `py-mini-racer`；
+  strategy pin 同步移除 `akracer` / `jsonpath`，`py_mini_racer 0.6.0` 换为 `mini-racer 0.14.1`（新 akshare 依赖）→
+  strategy pin 145 → 143 条；`--check` 通过（186 包）；`pip install --dry-run -r strategy-service/requirements.pinned.txt` rc=0；
+  本地 strategy 全量 **1768 passed / 3 skipped**。附带发现：akshare 1.20.81 使全量测试从 ~45s 加速到 ~20s，暴露 TestClient
+  共用限流令牌桶 60/60 的 16 例 429 误伤 → 由 #193 在 `ENV=test` 放宽（生产 60/60 不变）。
+- 仍待协调升级：openai（3.36.0 → 3.x，注意 3.74 引入 httpx2/httpcore2 等闭包变化，需专项回归）；
   pandas 3.1.1 / cachetools 8.0.0（大版本专项评估，#64/#75 保持 open）。
 
 **升级步骤（Q8 单一真源）：** `uv lock --upgrade-package <pkg>`（根锁）→
