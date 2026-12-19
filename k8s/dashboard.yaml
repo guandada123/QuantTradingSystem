@@ -55,7 +55,7 @@ spec:
               echo "Strategy service is ready!"
       containers:
         - name: dashboard
-          image: ghcr.io/guandada123/quanttradingsystem/dashboard:0.3.0
+          image: ghcr.io/guandada123/quanttradingsystem/dashboard:0.3.1
           imagePullPolicy: Always
           ports:
             - containerPort: 80
