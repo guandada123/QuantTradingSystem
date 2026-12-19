@@ -24,7 +24,9 @@
 
 ## 3. 删除执行记录
 
-（待执行 `git push origin --delete` 后回填）
+- **2026-12-19**：执行 `git for-each-ref --format='%(refname:short)' refs/remotes/origin/fix/ | sed 's#^origin/##' | xargs git push origin --delete` → 37 个远端分支全部 `[deleted]`。
+- 删除后验证：`git ls-remote --heads origin 'refs/heads/fix/*' | wc -l` = **0**；`git ls-remote --heads origin 'refs/heads/dependabot/*' | wc -l` = **10**（未动）；`git fetch --prune origin` 后 `git for-each-ref refs/remotes/origin/fix/` = 0；`git for-each-ref refs/backup/2026-12-19/ | wc -l` = **37**（本地备份引用保留）。
+- 未删除（按范围保留）：`dependabot/*` 10、`refactor/*` / `audit/*` / `chore/*` / `data/*` / `release/*` 等其它已合并历史分支、open PR 分支。
 
 ## 4. 删除前清单（37 个）
 
