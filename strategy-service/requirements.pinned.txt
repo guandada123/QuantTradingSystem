@@ -57,7 +57,7 @@ attrs==26.1.0
 backtrader==1.9.78.123
 beautifulsoup4==4.15.0
 bs4==0.0.2
-cachetools==7.2.6
+cachetools==8.0.5
 certifi==2026.10.23
 cffi==2.1.1
 charset-normalizer==3.5.3
