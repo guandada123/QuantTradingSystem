@@ -87,7 +87,9 @@ def list_signals(
     if strategy:
         query = query.filter(SignalLog.strategy_name == strategy.strip())
     if min_confidence is not None:
-        query = query.filter(SignalLog.confidence >= min_confidence)
+        # SQLAlchemy 2.1 stubs 把 Column 的 >= 推断为 bool（2.0 为 ColumnElement）；按 Any 传给 filter
+        confidence_col: Any = SignalLog.confidence
+        query = query.filter(confidence_col >= min_confidence)
     total = int(query.count())
     rows = (
         query.order_by(desc(SignalLog.trade_date), desc(SignalLog.id))
