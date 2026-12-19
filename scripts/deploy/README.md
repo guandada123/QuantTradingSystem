@@ -50,3 +50,64 @@ bash scripts/deploy/install-wb-realtime-signal.sh
 - 观测手册：`docs/P0-3-observation.md`（首周按路统计，12-14 起，12-22 收官）。
 - 回滚：`launchctl bootout gui/$(id -u)/com.user.wb-realtime-signal`；
   旧部署副本备份于 `~/.local/bin/*.bak-*` / `~/Library/LaunchAgents/*.bak-*`。
+
+---
+
+# qts-data-canary 数据源金丝雀调度（4-5，2026-12-19 入库）
+
+独立于被监控服务的数据源探针：`scripts/canary_data_sources.py`（`tencent_quote`
+直连腾讯行情、`db_daily_quote` 直连 Postgres 查 `daily_quote` 应入库交易日）。
+父进程为每个探针起独立子进程并施加硬超时，任何失败 → 非零退出 +（存在
+`FEISHU_WEBHOOK` 时）飞书文本告警。**不调用 strategy-service 的 HTTP 接口**。
+
+## 文件
+
+| 仓库源（版本控制） | 部署副本（运行位置） |
+|---|---|
+| `scripts/deploy/qts-data-canary-launcher.py` | `~/.local/bin/qts-data-canary-launcher.py` |
+| `scripts/deploy/com.user.qts-data-canary.plist` | `~/Library/LaunchAgents/com.user.qts-data-canary.plist` |
+| `scripts/deploy/install-qts-data-canary.sh` | （安装器本身不部署） |
+
+启动器从 QTS 根 `.env` **只读白名单键**（`DATABASE_URL` / `CANARY_DATABASE_URL` /
+`FEISHU_WEBHOOK`）注入子进程环境，日志写 `~/.agent-autoloop/logs/qts-data-canary.log`
+（>2 MiB 轮转 `.log.1`），不记录任何凭据值；探针错误信息里的 `://user:pass@`
+由 `scripts/canary_data_sources.py` 统一脱敏为 `://***@`。
+
+## 调度时点
+
+`StartCalendarInterval` Weekday 1–5 × {09:50, 18:30}（`RunAtLoad=false`）：
+
+- **09:50**：交易时段内验证腾讯行情源可用，且上一交易日 `daily_quote` 已入库；
+- **18:30**：`DB_READY_TIME=18:00` 之后验证当日（或最近交易日）`daily_quote` 已入库。
+
+非交易日/节假日运行 `expected_latest_trade_date` 会回退到最近交易日（按
+`shared/trading_calendar` 排除周末与 2026 休市表），不会误报。
+
+## 部署 / 同步
+
+```bash
+bash scripts/deploy/install-qts-data-canary.sh
+```
+
+安装器先检查 launcher 的 Python 语法和 plist 的 `plutil -lint`，两者都通过才更新
+部署副本；不调用 launchctl。载入/重载方式同 wb-realtime-signal：
+
+```bash
+launchctl bootout gui/$(id -u)/com.user.qts-data-canary 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/com.user.qts-data-canary.plist"
+launchctl print gui/$(id -u)/com.user.qts-data-canary | head -20
+```
+
+## 手工运行与回滚
+
+```bash
+# 手工跑（从仓库根；需要 .env 的 DATABASE_URL）
+python3 scripts/canary_data_sources.py --timeout 20
+python3 scripts/canary_data_sources.py --probes tencent_quote --timeout 15 --json --no-alert
+# 部署副本（读取 .env 白名单键）
+python3 ~/.local/bin/qts-data-canary-launcher.py --no-alert --json
+```
+
+- 回滚：`launchctl bootout gui/$(id -u)/com.user.qts-data-canary`；
+  删除 `~/.local/bin/qts-data-canary-launcher.py` 与
+  `~/Library/LaunchAgents/com.user.qts-data-canary.plist` 即完全移除。
