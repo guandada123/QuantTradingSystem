@@ -51,7 +51,7 @@ fastapi==0.139.0
 filelock==4.3.0
 fonttools==4.63.0
 frozenlist==1.8.0
-greenlet==3.5.3
+greenlet==3.5.6
 h11==0.16.0
 html5lib==1.1
 httpcore==1.0.9
@@ -120,8 +120,8 @@ ptyprocess==0.7.0
 pure-eval==0.2.3
 py-mini-racer==0.6.0
 pycparser==3.0
-pydantic==2.13.4
-pydantic-core==2.46.4
+pydantic==2.14.4
+pydantic-core==2.50.5
 pydantic-settings==2.14.2
 pygments==2.20.0
 pyjwt==2.15.1
@@ -171,7 +171,7 @@ typer==0.26.8
 types-pyyaml==6.0.12.20260518
 types-requests==2.33.0.20260518
 typing-extensions==4.16.0
-typing-inspection==0.4.2
+typing-inspection==0.4.5
 tzdata==2026.2
 tzlocal==5.4.4
 urllib3==2.8.0
@@ -183,7 +183,7 @@ watchfiles==1.2.0
 wcwidth==0.8.2
 webencodings==0.5.1
 websocket-client==1.9.0
-websockets==16.0
+websockets==17.4
 widgetsnbextension==4.0.15
 wrapt==2.2.2
 xlrd==2.0.2
