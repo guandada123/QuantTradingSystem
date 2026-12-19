@@ -78,3 +78,30 @@ class PositionManager:
     def get_realized_pnl_summary(self) -> dict[str, Any]:
         """汇总本账户数据库当日成交"""
         return self._admin.get_realized_pnl_summary()
+
+    def calculate_shadow_position_size(
+        self,
+        *,
+        price: float,
+        atr: float,
+        equity: float,
+        win_rate: float | None = None,
+        payoff_ratio: float | None = None,
+        regime_mult: float = 1.0,
+    ) -> dict[str, Any]:
+        """4-3 影子仓位测算（Kelly + ATR，单笔风险≤账户 1%、ATR 2×止损、整手取整）。
+
+        **只读纯计算，不下单、不改持仓**：与 open_position/close_position 无调用关系，
+        默认影子值；实际下单仍走 A1 回执契约。阈值与 shared/risk_config.py 既有
+        −8% 止损 / 30% 单票上限对齐。
+        """
+        from shared.position_sizing import atr_kelly_position_size
+
+        return atr_kelly_position_size(
+            price=price,
+            atr=atr,
+            equity=equity,
+            win_rate=win_rate,
+            payoff_ratio=payoff_ratio,
+            regime_mult=regime_mult,
+        )
