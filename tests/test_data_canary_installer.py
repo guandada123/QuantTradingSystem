@@ -85,7 +85,7 @@ def test_launcher_env_whitelist_and_no_value_leak(tmp_path, monkeypatch):
             [
                 "# comment",
                 "DATABASE_URL=postgresql://u:p@127.0.0.1:15432/db",
-                "export CANARY_DATABASE_URL='postgresql://c:d@127.0.0.1:15432/db2'",
+                "export CANARY_DATABASE_URL='postgresql://user:password@localhost:15432/db2'",
                 'FEISHU_WEBHOOK="https://hooks.example/x"',
                 "OTHER_SECRET=should-not-be-loaded",
                 "EMPTY_KEY=",
@@ -95,7 +95,7 @@ def test_launcher_env_whitelist_and_no_value_leak(tmp_path, monkeypatch):
     )
     loaded = mod.load_env_file(env_file)
     assert set(loaded) == {"DATABASE_URL", "CANARY_DATABASE_URL", "FEISHU_WEBHOOK"}
-    assert loaded["CANARY_DATABASE_URL"].startswith("postgresql://c:d@")
+    assert loaded["CANARY_DATABASE_URL"] == "postgresql://user:password@localhost:15432/db2"
     assert "OTHER_SECRET" not in loaded
     assert mod._sanitize("connect postgresql://u:p@127.0.0.1:15432/db failed") == (
         "connect postgresql://***@127.0.0.1:15432/db failed"
@@ -109,7 +109,9 @@ def test_launcher_passes_through_exit_code_and_logs(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "LOG_DIR", log_dir)
     monkeypatch.setattr(mod, "_LOG_FILE", log_file)
     fake_script = tmp_path / "canary_data_sources.py"
-    fake_script.write_text("import sys\nprint('boom postgresql://u:p@h/db')\nsys.exit(3)\n")
+    fake_script.write_text(
+        "import sys\nprint('boom postgresql://user:password@localhost/db')\nsys.exit(3)\n"
+    )
     monkeypatch.setattr(mod, "SCRIPT", fake_script)
     monkeypatch.setattr(mod, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.setattr(sys, "argv", [LAUNCHER])
@@ -117,7 +119,7 @@ def test_launcher_passes_through_exit_code_and_logs(tmp_path, monkeypatch):
     assert mod.main() == 3
     text = log_file.read_text(encoding="utf-8")
     assert "退出码=3" in text
-    assert "u:p@" not in text and "postgresql://***@h/db" in text
+    assert "user:password@" not in text and "postgresql://***@localhost/db" in text
 
 
 def test_launcher_missing_script_fails_loudly(tmp_path, monkeypatch):
