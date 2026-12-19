@@ -7,6 +7,7 @@ from .models import (
     Account,
     BacktestResult,
     DailyQuote,
+    EvidenceRecord,
     Order,
     Position,
     SignalLog,

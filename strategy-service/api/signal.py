@@ -14,7 +14,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from models.database import get_db
 from pydantic import BaseModel, ConfigDict, Field
-from repositories import signal_log_repo
+from repositories import evidence_repo, signal_log_repo
 from services.signal_outcomes import summarize_outcomes
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -117,6 +117,86 @@ async def get_signals(
             "filters": active_filters,
             "ledger": {"table_ready": True},
         },
+    }
+
+
+@router.get(
+    "/evidence",
+    response_model=dict,
+    summary="获取点时证据账本列表",
+    description=(
+        "读取 evidence_log（5-1）：信号所依据的输入证据快照（原文样本可回源、point_in_time 信息可得时间、"
+        "pit_status=exact/derived_fallback/missing）。可按 ts_code / signal_id / evidence_type 过滤。"
+    ),
+)
+async def get_signal_evidence_list(
+    ts_code: str | None = Query(None, description="证券代码（可选）"),
+    signal_id: str | None = Query(None, description="关联信号 signal_id（UUID，可选）"),
+    evidence_type: str | None = Query(None, description="证据类型（可选）"),
+    limit: int = Query(50, ge=1, le=200, description="返回数量上限"),
+    db: Session = Depends(get_db),
+):
+    """点时证据账本列表。"""
+    filters = {"ts_code": ts_code, "signal_id": signal_id, "evidence_type": evidence_type}
+    active_filters = {k: v for k, v in filters.items() if v}
+    try:
+        items, total = evidence_repo.list_evidence(
+            db,
+            ts_code=ts_code,
+            signal_id=signal_id,
+            evidence_type=evidence_type,
+            limit=limit,
+        )
+    except SQLAlchemyError as exc:
+        logger.warning("证据账本查询失败: %s", type(exc).__name__)
+        return {
+            "code": 0,
+            "data": {
+                "evidence": [],
+                "total": 0,
+                "filters": active_filters,
+                "ledger": _ledger_unavailable(exc),
+            },
+        }
+    return {
+        "code": 0,
+        "data": {
+            "evidence": items,
+            "total": total,
+            "filters": active_filters,
+            "ledger": {"table_ready": True},
+        },
+    }
+
+
+@router.get(
+    "/evidence/{evidence_id}",
+    response_model=dict,
+    summary="获取单条点时证据详情",
+    description="按 evidence_id（UUID）读取证据记录、原文样本（raw_sample）与 content_hash 校验值。",
+)
+async def get_signal_evidence_detail(evidence_id: str, db: Session = Depends(get_db)):
+    """单条点时证据详情。"""
+    try:
+        item = evidence_repo.get_by_evidence_id(db, evidence_id)
+    except SQLAlchemyError as exc:
+        logger.warning("证据账本详情查询失败: %s", type(exc).__name__)
+        return {
+            "code": 0,
+            "data": {
+                "evidence_id": evidence_id,
+                "found": False,
+                "ledger": _ledger_unavailable(exc),
+            },
+        }
+    if not item:
+        return {
+            "code": 0,
+            "data": {"evidence_id": evidence_id, "found": False, "ledger": {"table_ready": True}},
+        }
+    return {
+        "code": 0,
+        "data": {**item, "found": True, "ledger": {"table_ready": True}},
     }
 
 

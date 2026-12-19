@@ -256,6 +256,38 @@ class SignalOutcome(Base):
     )
 
 
+class EvidenceRecord(Base):
+    """点时证据账本（5-1，2026-12-19）—— `point_in_time` + 原文样本可回源。
+
+    与 `signal_log` 共享稳定 `signal_id`（逻辑引用，不建外键），但保持独立语义：
+    这里记录的是**信号所依据的输入证据快照**（原文样本、来源、信息可得时间点），
+    而不是信号本身。`point_in_time` 取输入源时间戳（如行情 `as_of`）；缺失时回退到
+    报告生成时间并标 `pit_status=derived_fallback`（两者都缺 → `missing`），不得冒充精确时点。
+    """
+
+    __tablename__ = "evidence_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    evidence_id = Column(UUID(as_uuid=True), unique=True, nullable=False)
+    dedupe_key = Column(String(64), unique=True, nullable=False)
+    signal_id = Column(UUID(as_uuid=True), nullable=True, index=True)
+    run_id = Column(String(64), nullable=True)
+    trade_date = Column(Date, nullable=True, index=True)
+    ts_code = Column(String(20), nullable=True, index=True)
+    evidence_type = Column(String(32), nullable=False)
+    claim = Column(String(200), nullable=False)
+    source = Column(String(64), nullable=False)
+    source_ref = Column(String(255), nullable=True)
+    point_in_time = Column(DateTime, nullable=True)
+    pit_status = Column(String(16), nullable=False)  # exact / derived_fallback / missing
+    captured_at = Column(DateTime, server_default=func.now())
+    raw_sample = Column(Text, nullable=False)
+    content_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (Index("ix_evidence_log_type_trade_date", "evidence_type", "trade_date"),)
+
+
 class BacktestResult(Base):
     """回测结果表"""
 

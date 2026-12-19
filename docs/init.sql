@@ -776,3 +776,32 @@ CREATE INDEX IF NOT EXISTS ix_signal_outcomes_signal_id ON signal_outcomes (sign
 CREATE INDEX IF NOT EXISTS ix_signal_outcomes_trade_date ON signal_outcomes (trade_date);
 CREATE INDEX IF NOT EXISTS ix_signal_outcomes_horizon_strategy ON signal_outcomes (horizon_days, strategy_name);
 COMMENT ON TABLE signal_outcomes IS '信号胜率对账（3-1b）：T+1/T+3/T+5 按 daily_quote 结算，幂等唯一(signal_id,horizon_days)';
+
+-- ════════════════════════════════════════════════════════════════════
+-- 2026-12-19 点时证据账本（5-1）：evidence_log（point_in_time + 原文样本可回源）
+-- 迁移脚本：docs/migrations/2026-12-19_evidence_log.sql
+-- ════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS evidence_log (
+    id SERIAL PRIMARY KEY,
+    evidence_id UUID NOT NULL UNIQUE,
+    dedupe_key VARCHAR(64) NOT NULL UNIQUE,
+    signal_id UUID,
+    run_id VARCHAR(64),
+    trade_date DATE,
+    ts_code VARCHAR(20),
+    evidence_type VARCHAR(32) NOT NULL,
+    claim VARCHAR(200) NOT NULL,
+    source VARCHAR(64) NOT NULL,
+    source_ref VARCHAR(255),
+    point_in_time TIMESTAMP WITHOUT TIME ZONE,
+    pit_status VARCHAR(16) NOT NULL,
+    captured_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now(),
+    raw_sample TEXT NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_evidence_log_signal_id ON evidence_log (signal_id);
+CREATE INDEX IF NOT EXISTS ix_evidence_log_trade_date ON evidence_log (trade_date);
+CREATE INDEX IF NOT EXISTS ix_evidence_log_ts_code ON evidence_log (ts_code);
+CREATE INDEX IF NOT EXISTS ix_evidence_log_type_trade_date ON evidence_log (evidence_type, trade_date);
+COMMENT ON TABLE evidence_log IS '点时证据账本（5-1）：point_in_time + 原文样本可回源；pit_status=exact/derived_fallback/missing';
