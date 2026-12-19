@@ -218,6 +218,44 @@ class SignalLog(Base):
     __table_args__ = (Index("ix_signal_log_trade_date_strategy", "trade_date", "strategy_name"),)
 
 
+class SignalOutcome(Base):
+    """信号胜率对账结果表（3-1b，2026-12-19）。
+
+    对 `signal_log` 中的 BUY/SELL 信号按 `daily_quote` 结算 T+1 / T+3 / T+5：
+    基准 = 信号日收盘价，结算价 = 信号日后第 N 个交易日收盘价（按 daily_quote 实际交易日序列）；
+    `adjusted_return = raw_return`（BUY）或 `-raw_return`（SELL）；`is_win = adjusted_return > 0`。
+    幂等：唯一约束 (signal_id, horizon_days)，数据补全后由后台任务更新 pending → settled。
+    不对 signal_log 建外键（影子账本口径一致，逻辑引用 signal_id）。
+    """
+
+    __tablename__ = "signal_outcomes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    outcome_id = Column(UUID(as_uuid=True), unique=True, nullable=False)
+    signal_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    horizon_days = Column(Integer, nullable=False)  # 1 / 3 / 5
+    trade_date = Column(Date, nullable=False, index=True)
+    ts_code = Column(String(20), nullable=False)
+    strategy_name = Column(String(50), nullable=False)
+    strategy_version = Column(String(20), nullable=False)
+    direction = Column(String(10), nullable=False)
+    confidence = Column(Numeric(6, 4))
+    base_date = Column(Date, nullable=True)
+    base_close = Column(Numeric(12, 4), nullable=True)
+    settle_date = Column(Date, nullable=True)
+    settle_close = Column(Numeric(12, 4), nullable=True)
+    raw_return = Column(Numeric(12, 6), nullable=True)
+    adjusted_return = Column(Numeric(12, 6), nullable=True)
+    is_win = Column(Boolean, nullable=True)
+    status = Column(String(16), nullable=False)  # settled / pending / no_data
+    computed_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("signal_id", "horizon_days", name="uq_signal_outcome_signal_horizon"),
+        Index("ix_signal_outcomes_horizon_strategy", "horizon_days", "strategy_name"),
+    )
+
+
 class BacktestResult(Base):
     """回测结果表"""
 

@@ -10,6 +10,7 @@ from .models import (
     Order,
     Position,
     SignalLog,
+    SignalOutcome,
     StockInfo,
     StockPool,
     Trade,

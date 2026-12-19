@@ -24,6 +24,7 @@ from .ai_jobs import ai_review
 from .data_jobs import daily_close_settle, daily_data_refresh
 from .health_jobs import health_check
 from .market_jobs import market_scan, market_snapshot
+from .signal_jobs import settle_signal_outcomes
 
 logger = get_logger(__name__)
 
@@ -35,4 +36,5 @@ __all__ = [
     "logger",
     "market_scan",
     "market_snapshot",
+    "settle_signal_outcomes",
 ]

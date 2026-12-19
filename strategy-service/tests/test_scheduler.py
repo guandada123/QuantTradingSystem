@@ -298,7 +298,7 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
         ):
             await daily_data_refresh()
 
@@ -313,7 +313,7 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
         ):
             # 不应抛出异常
             await daily_data_refresh()
@@ -328,7 +328,7 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
         ):
             # RuntimeError 应在函数内部被捕获
             await daily_data_refresh()
@@ -355,7 +355,7 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm),
         ):
             await daily_close_settle()
@@ -380,7 +380,7 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm),
         ):
             # DB 失败被内层 except 捕获，不应传播
@@ -403,7 +403,7 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm),
         ):
             await daily_close_settle()
@@ -510,7 +510,9 @@ class TestJobs:
 
         with (
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test", AI_BUDGET_TOTAL=500)),
+            patch(
+                "core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token", AI_BUDGET_TOTAL=500)
+            ),
         ):
             await market_scan()
 
@@ -531,7 +533,7 @@ class TestJobs:
             patch(
                 "core.config.settings",
                 MagicMock(
-                    TUSHARE_TOKEN="test",
+                    TUSHARE_TOKEN="dummy-token",
                     AI_BUDGET_TOTAL=500,
                     DEEPSEEK_API_KEY=None,
                 ),
@@ -558,7 +560,7 @@ class TestJobs:
         with (
             patch("shared.trading_calendar.is_trading_time", return_value=False),
             patch("services.data_service.DataService", return_value=mock_ds) as ds_cls,
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm) as db_cls,
         ):
             await market_snapshot()
@@ -589,7 +591,7 @@ class TestJobs:
         with (
             patch("shared.trading_calendar.is_trading_time", return_value=True),
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm),
         ):
             await market_snapshot()
@@ -614,7 +616,7 @@ class TestJobs:
         with (
             patch("shared.trading_calendar.is_trading_time", return_value=True),
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm),
         ):
             await market_snapshot()
@@ -640,7 +642,7 @@ class TestJobs:
         with (
             patch("shared.trading_calendar.is_trading_time", return_value=True),
             patch("services.data_service.DataService", return_value=mock_ds),
-            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="test")),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
             patch("models.database.get_db_session", return_value=mock_cm),
         ):
             # 不应抛出 —— DB 问题对快照作业是非致命的
@@ -759,9 +761,9 @@ class TestJobs:
             patch(
                 "core.config.settings",
                 MagicMock(
-                    TUSHARE_TOKEN="test",
+                    TUSHARE_TOKEN="dummy-token",
                     AI_BUDGET_TOTAL=500,
-                    DEEPSEEK_API_KEY="real_key",
+                    DEEPSEEK_API_KEY="dummy-api-key",
                 ),
             ),
         ):
@@ -785,9 +787,9 @@ class TestJobs:
             patch(
                 "core.config.settings",
                 MagicMock(
-                    TUSHARE_TOKEN="test",
+                    TUSHARE_TOKEN="dummy-token",
                     AI_BUDGET_TOTAL=500,
-                    DEEPSEEK_API_KEY="real_key",
+                    DEEPSEEK_API_KEY="dummy-api-key",
                 ),
             ),
         ):
@@ -812,9 +814,9 @@ class TestJobs:
             patch(
                 "core.config.settings",
                 MagicMock(
-                    TUSHARE_TOKEN="test",
+                    TUSHARE_TOKEN="dummy-token",
                     AI_BUDGET_TOTAL=500,
-                    DEEPSEEK_API_KEY="real_key",
+                    DEEPSEEK_API_KEY="dummy-api-key",
                 ),
             ),
         ):
@@ -842,9 +844,9 @@ class TestJobs:
             patch(
                 "core.config.settings",
                 MagicMock(
-                    TUSHARE_TOKEN="test",
+                    TUSHARE_TOKEN="dummy-token",
                     AI_BUDGET_TOTAL=500,
-                    DEEPSEEK_API_KEY="real_key",
+                    DEEPSEEK_API_KEY="dummy-api-key",
                 ),
             ),
         ):
@@ -880,7 +882,11 @@ class TestJobs:
             patch("services.ai_client.AIClient", side_effect=RuntimeError("AI异常")),
             patch(
                 "core.config.settings",
-                MagicMock(TUSHARE_TOKEN="test", AI_BUDGET_TOTAL=500, DEEPSEEK_API_KEY="real_key"),
+                MagicMock(
+                    TUSHARE_TOKEN="dummy-token",
+                    AI_BUDGET_TOTAL=500,
+                    DEEPSEEK_API_KEY="dummy-api-key",
+                ),
             ),
             patch("builtins.__import__", side_effect=_mock_import),
         ):
@@ -912,13 +918,13 @@ class TestRegistry:
 
         return TaskSchedulerService()
 
-    def test_register_default_tasks_registers_all_six(self, fresh_scheduler):
-        """register_default_tasks 注册全部 6 个任务"""
+    def test_register_default_tasks_registers_all_seven(self, fresh_scheduler):
+        """register_default_tasks 注册全部 7 个任务（3-1b 新增 settle_signal_outcomes）"""
         from services.scheduler.registry import register_default_tasks
 
         register_default_tasks(fresh_scheduler)
         jobs = fresh_scheduler.list_jobs()
-        assert len(jobs) == 6
+        assert len(jobs) == 7
 
     def test_register_default_tasks_job_names(self, fresh_scheduler):
         """注册任务名称符合预期"""
@@ -933,6 +939,7 @@ class TestRegistry:
             "market_scan",
             "market_snapshot",
             "health_check",
+            "settle_signal_outcomes",
         }
         assert names == expected
 
@@ -944,7 +951,13 @@ class TestRegistry:
         jobs = {j["id"]: j for j in fresh_scheduler.list_jobs()}
 
         # Cron 任务 (5个)
-        cron_ids = {"daily_data_refresh", "daily_close_settle", "daily_ai_review", "market_scan"}
+        cron_ids = {
+            "daily_data_refresh",
+            "daily_close_settle",
+            "daily_ai_review",
+            "market_scan",
+            "settle_signal_outcomes",
+        }
         for cid in cron_ids:
             assert str(jobs[cid]["trigger"]).startswith("cron"), f"{cid} 应为cron触发"
 

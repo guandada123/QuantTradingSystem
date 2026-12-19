@@ -12,6 +12,7 @@ from services.scheduler.jobs import (
     health_check,
     market_scan,
     market_snapshot,
+    settle_signal_outcomes,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,16 @@ def register_default_tasks(scheduler: TaskSchedulerService):
         minute=30,
         name="AI每日复盘",
         description="AI分析当日持仓表现",
+        day_of_week="mon-fri",
+    )
+    # 3-1b：18:15（daily_quote 就绪后）结算信号账本 T+1/T+3/T+5 胜率
+    scheduler.add_cron_job(
+        settle_signal_outcomes,
+        "settle_signal_outcomes",
+        hour=18,
+        minute=15,
+        name="信号胜率对账",
+        description="按 daily_quote 结算 T+1/T+3/T+5 信号胜率",
         day_of_week="mon-fri",
     )
 
