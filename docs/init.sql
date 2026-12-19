@@ -805,3 +805,44 @@ CREATE INDEX IF NOT EXISTS ix_evidence_log_trade_date ON evidence_log (trade_dat
 CREATE INDEX IF NOT EXISTS ix_evidence_log_ts_code ON evidence_log (ts_code);
 CREATE INDEX IF NOT EXISTS ix_evidence_log_type_trade_date ON evidence_log (evidence_type, trade_date);
 COMMENT ON TABLE evidence_log IS '点时证据账本（5-1）：point_in_time + 原文样本可回源；pit_status=exact/derived_fallback/missing';
+
+-- ════════════════════════════════════════════════════════════════════
+-- 审计表（2026-12-20 归档）：trades_quarantine / trade_corrections
+-- 说明：本地镜像误平仓事件审计记录，仅审计用途，不进入 ORM/API/统计口径
+-- 迁移脚本：docs/migrations/2026-12-20_audit_tables.sql
+-- ════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS trades_quarantine (
+    id BIGINT NOT NULL,
+    trade_id VARCHAR(50) NOT NULL,
+    order_id VARCHAR(50),
+    ts_code VARCHAR(10) NOT NULL,
+    direction VARCHAR(4) NOT NULL,
+    price NUMERIC(10,2) NOT NULL,
+    quantity INTEGER NOT NULL,
+    amount NUMERIC(20,2) NOT NULL,
+    commission NUMERIC(20,2),
+    tax NUMERIC(20,2),
+    trade_date DATE NOT NULL,
+    trade_time TIME WITHOUT TIME ZONE NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE,
+    account_id VARCHAR(20),
+    profit_loss NUMERIC(20,2),
+    correction_id TEXT NOT NULL,
+    quarantined_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    reason TEXT NOT NULL,
+    CONSTRAINT trades_quarantine_pkey PRIMARY KEY (correction_id, id)
+);
+CREATE TABLE IF NOT EXISTS trade_corrections (
+    correction_id TEXT NOT NULL,
+    account_id VARCHAR(20) NOT NULL,
+    reason TEXT NOT NULL,
+    trade_ids JSONB NOT NULL,
+    pre_state JSONB NOT NULL,
+    post_state JSONB NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
+    reversed_at TIMESTAMP WITH TIME ZONE,
+    reversal_reason TEXT,
+    CONSTRAINT trade_corrections_pkey PRIMARY KEY (correction_id)
+);
+COMMENT ON TABLE trades_quarantine IS '本地镜像误平仓隔离记录（仅审计，无 order_id 关联，不计入成交/胜率分母）';
+COMMENT ON TABLE trade_corrections IS '镜像状态修复更正记录（仅审计；券商侧事实未独立核实，未回写券商数据）';
