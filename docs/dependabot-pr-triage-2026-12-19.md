@@ -42,6 +42,16 @@
 | pandas | 2.3.3 | 3.1.1 | strategy（根依赖） | **大版本（专项评估）** |
 | cachetools | 7.2.6 | 8.0.0 | strategy | **大版本（专项评估）** |
 
+### 2026-12-19 后续进展（已按 Q8 流程落地三包）
+
+- 已升级：**pydantic 2.14.0 → 2.14.4**（pydantic-core 2.50.0 → 2.50.5）、**websockets 17.3 → 17.4**（三服务）、**greenlet 3.5.3 → 3.5.6**（execution）。
+  同步更新根 `uv.lock` / `requirements.lock` 与三服务 pin；`python3 scripts/sync_requirements_lock.py --check` 通过
+  （189 包；strategy 145 / execution 42 / ai-scheduler 34）；CI lint 同款 `pip install --dry-run` 三条命令均 rc=0。
+- 实测（本地各服务 venv 升级到新版本后）：strategy-service **1766 passed / 3 skipped**；execution-service **656 passed**；
+  ai-scheduler **275 passed**；`mypy strategy-service/` **0 issues**（189 files）；`ruff check .` 通过。
+- 仍待协调升级：akshare（1.19.1 → 1.20.x）、openai（3.36.0 → 3.x，注意 3.74 引入 httpx2/httpcore2 等闭包变化，需专项回归）；
+  pandas 3.1.1 / cachetools 8.0.0（大版本专项评估，#64/#75 保持 open）。
+
 **升级步骤（Q8 单一真源）：** `uv lock --upgrade-package <pkg>`（根锁）→
 `python scripts/sync_requirements_lock.py` → 更新三份服务 pin（全闭包固定）→
 `python scripts/sync_requirements_lock.py --check` → 全量测试（strategy / execution /
