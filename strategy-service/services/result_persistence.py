@@ -87,6 +87,7 @@ class ResultPersistence:
                 "drawdown_curve": result_dict.get("drawdown_curve", []),
                 "monthly_returns": result_dict.get("monthly_returns", []),
                 "trades": result_dict.get("trades", []),
+                "statistics": result_dict.get("statistics"),
                 "alpha": metrics.get("alpha"),
                 "beta": metrics.get("beta"),
                 "volatility": metrics.get("volatility"),

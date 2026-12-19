@@ -7,6 +7,7 @@ from fastapi import APIRouter, Request
 from models.database import get_db_session
 from models.enums import StrategyName
 from services.backtest_engine_v2 import BacktestConfig, EnhancedBacktestEngine
+from services.backtest_stats import summarize_trade_statistics
 from services.data_fetcher import fetch_kline_eastmoney, fetch_kline_tencent
 from services.result_persistence import ResultPersistence
 
@@ -205,6 +206,8 @@ async def run_backtest(request: Request):
             "drawdown_curve": drawdown_curve,
             "monthly_returns": result.monthly_returns or [],
             "trades": trades,
+            # 3-4：bootstrap 95%CI（expectancy/win_rate）+ Monte Carlo 路径分布；n<2 时为 None
+            "statistics": summarize_trade_statistics(result.trades),
             "data_source": "tencent",
         }
 
@@ -273,6 +276,7 @@ async def get_backtest_detail(backtest_id: str):
             "drawdown_curve": details.get("drawdown_curve", []),
             "monthly_returns": details.get("monthly_returns", []),
             "trades": details.get("trades", []),
+            "statistics": details.get("statistics"),
         }
         # 将基础指标也放入 metrics 字段
         response_data["metrics"] = _build_response_metrics(
