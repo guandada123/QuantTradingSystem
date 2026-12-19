@@ -61,7 +61,7 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 | 12-15 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:06 启动、13:10:09 退出码 0；双端 952 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at） | 上午双路主路命中；09:42:07 启动、09:42:09 退出码 0；双端 953 B 逐字节一致 |
 | 12-16 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:04 启动、13:10:06 退出码 0；双端 953 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at） | 上午双路主路命中；09:42:07 启动、09:42:09 退出码 0；双端 953 B 逐字节一致 |
 | 12-17 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:02 启动、13:10:03 退出码 0；双端 1003 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at；摘要新增 valid_signals=1 / no_data_signals=0，来源字段不变） | 上午双路主路命中；09:42:03 启动、09:42:05 退出码 0；双端 1003 B 逐字节一致 |
-| 12-18 | | | | | |
+| 12-18 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:03 启动、13:10:05 退出码 0；双端 1375 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at；摘要 buy_signals=1，来源 watchlist） | 上午双路主路命中；09:42:02 启动、09:42:04 退出码 0；双端 1372 B 逐字节一致；首次出现买入信号 002338.SZ 奥普光电（source=watchlist，combo=BUY，realtime={} 空） |
 | 12-21 | | | | | |
 | 12-22 | | | | | |
 
