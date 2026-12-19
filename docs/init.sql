@@ -254,8 +254,8 @@ CREATE TABLE IF NOT EXISTS positions (
     total_quantity INTEGER NOT NULL,  -- 总持仓数量
     available_quantity INTEGER NOT NULL,  -- 可用数量（可卖出）
     locked_quantity INTEGER DEFAULT 0,  -- 锁定数量（挂单中）
-    cost_price DECIMAL(10,2) NOT NULL,  -- 持仓成本价
-    current_price DECIMAL(10,2),  -- 当前价格
+    cost_price DECIMAL(10,3) NOT NULL,  -- 持仓成本价（三位小数：对齐 Claw 实盘 avg_cost，如 85.476）
+    current_price DECIMAL(10,3),  -- 当前价格（三位小数：ETF 如 0.802）
     market_value DECIMAL(20,2),  -- 市值
     profit_loss DECIMAL(20,2),  -- 浮动盈亏
     profit_loss_ratio DECIMAL(10,4),  -- 盈亏比例
