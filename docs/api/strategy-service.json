@@ -1,273 +1,112 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.1.0",
   "info": {
-    "title": "策略研究服务 - QuantTradingSystem",
-    "description": "A股量化交易系统核心微服务，提供股票数据分析、AI选股、策略回测、信号生成等能力。",
-    "version": "2.0.0",
-    "contact": {
-      "name": "QuantTradingSystem Team"
-    }
+    "title": "QuantTradingSystem — 策略研究服务",
+    "description": "A股超短线量化交易系统 v2.0 · 策略研究微服务。\n\n## 核心功能\n- **股票池管理** — 多维度筛选（行业/市值/技术指标）\n- **交易信号生成** — 多策略信号（双均线金叉、MACD背离、放量突破）\n- **策略回测** — 历史数据回测，输出夏普比率/最大回撤/胜率\n- **AI 多智能体分析** — 基本面/技术面/情绪面/资金面四维分析\n\n## 数据源降级链路\ntdx (通达信·主) → tushare (备) → akshare (第二备) → 腾讯财经 (兜底)\n\n## 认证\n生产环境需 Bearer Token (JWT) 或 X-API-Key header。\n",
+    "version": "2.0.0"
   },
-  "servers": [
-    {
-      "url": "http://localhost:8000",
-      "description": "本地开发"
-    },
-    {
-      "url": "http://strategy-service:8000",
-      "description": "Docker 内部"
-    }
-  ],
   "paths": {
-    "/": {
-      "get": {
-        "summary": "服务根路径",
-        "description": "返回服务名称和版本信息",
-        "tags": ["系统"],
-        "responses": {
-          "200": {
-            "description": "服务信息",
-            "content": {
-              "application/json": {
-                "example": {"service": "QuantTradingSystem Strategy Service", "version": "2.0.0", "status": "running"}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/health": {
-      "get": {
-        "summary": "健康检查",
-        "tags": ["系统"],
-        "responses": {
-          "200": {
-            "description": "健康状态",
-            "content": {"application/json": {"example": {"status": "healthy"}}}
-          }
-        }
-      }
-    },
-    "/metrics": {
-      "get": {
-        "summary": "Prometheus 指标端点",
-        "tags": ["系统"],
-        "responses": {
-          "200": {"description": "Prometheus 指标"}
-        }
-      }
-    },
-    "/ws": {
-      "get": {
-        "summary": "WebSocket 实时行情推送",
-        "description": "建立 WebSocket 连接，每3秒广播一次指数行情。支持 subscribe 订阅指定股票。",
-        "tags": ["系统"],
-        "responses": {
-          "101": {"description": "WebSocket 协议升级"}
-        }
-      }
-    },
-    "/api/v1/stocks/realtime/{ts_code}": {
-      "get": {
-        "summary": "获取股票实时行情",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}, "example": "600519.SH"}
-        ],
-        "responses": {
-          "200": {
-            "description": "实时行情响应",
-            "content": {
-              "application/json": {
-                "example": {
-                  "code": 0, "data": {"ts_code": "600519.SH", "name": "贵州茅台", "price": 1810.0, "pct_change": 1.12, "volume": 5000000, "amount": 9.05e9},
-                  "message": "success"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/stocks/daily/{ts_code}": {
-      "get": {
-        "summary": "获取股票日K线数据",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "start_date", "in": "query", "schema": {"type": "string"}},
-          {"name": "end_date", "in": "query", "schema": {"type": "string"}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 100}}
-        ],
-        "responses": {"200": {"description": "日K线数据列表"}}
-      }
-    },
-    "/api/v1/stocks/minute/{ts_code}": {
-      "get": {
-        "summary": "获取分钟级K线",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "freq", "in": "query", "schema": {"type": "string", "enum": ["1min", "5min", "15min", "30min", "60min"], "default": "5min"}},
-          {"name": "count", "in": "query", "schema": {"type": "integer", "default": 20}}
-        ],
-        "responses": {"200": {"description": "分钟K线数据列表"}}
-      }
-    },
-    "/api/v1/stocks/index/realtime": {
-      "get": {
-        "summary": "获取核心指数行情",
-        "description": "上证指数、深证成指、创业板指、科创50、北证50、沪深300、中证500、中证1000",
-        "tags": ["股票数据"],
-        "responses": {"200": {"description": "8个核心指数行情"}}
-      }
-    },
-    "/api/v1/stocks/fundamental/{ts_code}": {
-      "get": {
-        "summary": "获取股票基本面数据",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "PE/PB/市值等基本面指标"}}
-      }
-    },
-    "/api/v1/stocks/money-flow/{ts_code}": {
-      "get": {
-        "summary": "获取资金流向数据",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "days", "in": "query", "schema": {"type": "integer", "default": 5}}
-        ],
-        "responses": {"200": {"description": "资金流向数据"}}
-      }
-    },
-    "/api/v1/stocks/northbound-flow": {
-      "get": {
-        "summary": "获取北向资金流向",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "date", "in": "query", "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "北向资金数据"}}
-      }
-    },
     "/api/v1/stocks/pool": {
       "get": {
-        "summary": "获取股票池",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "industry", "in": "query", "schema": {"type": "string"}},
-          {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
-          {"name": "page_size", "in": "query", "schema": {"type": "integer", "default": 20}}
+        "tags": [
+          "股票数据",
+          "Stocks"
         ],
-        "responses": {"200": {"description": "股票池列表"}}
-      }
-    },
-    "/api/v1/stocks/search": {
-      "get": {
-        "summary": "搜索股票",
-        "description": "按代码或名称模糊匹配",
-        "tags": ["股票数据"],
-        "parameters": [
-          {"name": "keyword", "in": "query", "required": true, "schema": {"type": "string"}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 10}}
-        ],
-        "responses": {"200": {"description": "匹配的股票列表"}}
-      }
-    },
-    "/api/v1/signals/generate/{ts_code}": {
-      "post": {
-        "summary": "生成交易信号",
-        "description": "调用多智能体AI分析指定股票，生成买卖信号并保存到数据库",
-        "tags": ["交易信号"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "生成的信号"}}
-      }
-    },
-    "/api/v1/signals/history": {
-      "get": {
-        "summary": "查询历史交易信号",
-        "tags": ["交易信号"],
-        "parameters": [
-          {"name": "ts_code", "in": "query", "schema": {"type": "string"}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20}}
-        ],
-        "responses": {"200": {"description": "历史信号列表"}}
-      }
-    },
-    "/api/v1/signals/latest/{ts_code}": {
-      "get": {
-        "summary": "获取最新交易信号",
-        "tags": ["交易信号"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "最新信号"}}
-      }
-    },
-    "/api/v1/backtest/run": {
-      "post": {
-        "summary": "运行策略回测（V2引擎）",
-        "description": "执行单/多策略回测，使用 EnhancedBacktestEngine V2",
-        "tags": ["回测"],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "example": {
-                "ts_code": "600519.SH", "strategies": ["ma-cross", "breakout"],
-                "start_date": "2024-01-01", "end_date": "2025-01-01", "initial_cash": 100000
+        "summary": "Get Stock Pool",
+        "description": "获取当前股票池。",
+        "operationId": "get_stock_pool_api_v1_stocks_pool_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
         },
-        "responses": {"200": {"description": "回测结果"}}
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
-    "/api/v1/backtest/result/{backtest_id}": {
+    "/api/v1/stocks/index/realtime": {
       "get": {
-        "summary": "查询回测结果",
-        "tags": ["回测"],
-        "parameters": [
-          {"name": "backtest_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+        "tags": [
+          "股票数据",
+          "Stocks"
         ],
-        "responses": {"200": {"description": "回测详情"}}
-      }
-    },
-    "/api/v1/backtest/history": {
-      "get": {
-        "summary": "查询历史回测记录",
-        "tags": ["回测"],
-        "responses": {"200": {"description": "回测历史列表"}}
-      }
-    },
-    "/api/v1/backtest/optimize": {
-      "post": {
-        "summary": "参数优化",
-        "tags": ["回测"],
-        "responses": {"200": {"description": "优化结果"}}
-      }
-    },
-    "/api/v1/backtest/strategies": {
-      "get": {
-        "summary": "列出可用策略",
-        "tags": ["回测"],
+        "summary": "Get Index Realtime",
+        "description": "获取核心大盘指数实时行情。",
+        "operationId": "get_index_realtime_api_v1_stocks_index_realtime_get",
         "responses": {
           "200": {
-            "description": "策略列表",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "example": {
-                  "data": [
-                    {"name": "ma-cross", "description": "双均线金叉策略"},
-                    {"name": "breakout", "description": "突破高点策略"},
-                    {"name": "rsi", "description": "RSI超买超卖策略"},
-                    {"name": "macd", "description": "MACD金叉策略"},
-                    {"name": "kdj", "description": "KDJ交叉策略"}
-                  ]
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stocks/realtime/{ts_code}": {
+      "get": {
+        "tags": [
+          "股票数据",
+          "Stocks"
+        ],
+        "summary": "Get Realtime Quote",
+        "description": "获取个股实时行情。",
+        "operationId": "get_realtime_quote_api_v1_stocks_realtime__ts_code__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ts_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ts Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -275,272 +114,1610 @@
         }
       }
     },
-    "/api/v1/backtest/reports": {
+    "/api/v1/stocks/{ts_code}": {
       "get": {
-        "summary": "查询回测报告",
-        "tags": ["回测"],
-        "parameters": [
-          {"name": "report_type", "in": "query", "schema": {"type": "string"}},
-          {"name": "report_date", "in": "query", "schema": {"type": "string"}},
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 10}}
+        "tags": [
+          "股票数据",
+          "Stocks"
         ],
-        "responses": {"200": {"description": "回测报告列表"}}
-      }
-    },
-    "/api/v1/backtest/report/generate": {
-      "post": {
-        "summary": "触发生成回测报告",
-        "tags": ["回测"],
-        "parameters": [
-          {"name": "report_type", "in": "query", "schema": {"type": "string", "enum": ["daily", "weekly", "monthly"]}}
+        "summary": "Get Stock Detail",
+        "description": "获取个股基本面数据。",
+        "operationId": "get_stock_detail_api_v1_stocks__ts_code__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
         ],
-        "responses": {"200": {"description": "生成结果"}}
-      }
-    },
-    "/api/v1/ai/analyze/{ts_code}": {
-      "post": {
-        "summary": "多智能体AI分析股票",
-        "description": "使用DeepSeek等多模型对比分析，生成技术面+基本面+消息面综合研判",
-        "tags": ["AI分析"],
         "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}}
+          {
+            "name": "ts_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ts Code"
+            }
+          }
         ],
-        "responses": {"200": {"description": "AI分析报告"}}
-      }
-    },
-    "/api/v1/ai/cost-summary": {
-      "get": {
-        "summary": "AI调用成本统计",
-        "tags": ["AI分析"],
-        "responses": {"200": {"description": "成本统计"}}
-      }
-    },
-    "/api/v1/ai/models": {
-      "get": {
-        "summary": "可用AI模型列表",
-        "tags": ["AI分析"],
         "responses": {
           "200": {
-            "description": "模型列表（10个）",
-            "content": {"application/json": {"example": {"code": 0, "data": [{"name": "DeepSeek-V3", "provider": "deepseek"}]}}}
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stocks/{ts_code}/kline": {
+      "get": {
+        "tags": [
+          "股票数据",
+          "Stocks"
+        ],
+        "summary": "Get Kline Data",
+        "description": "获取 K 线数据。",
+        "operationId": "get_kline_data_api_v1_stocks__ts_code__kline_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ts_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ts Code"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "daily",
+              "title": "Period"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signals/": {
+      "get": {
+        "tags": [
+          "交易信号",
+          "Signals"
+        ],
+        "summary": "获取交易信号列表",
+        "description": "获取最近的交易信号，可按股票代码和信号类型筛选。置信度 ≥ 0.7 的信号为高置信度。",
+        "operationId": "get_signals_api_v1_signals__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ts_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "证券代码（可选）",
+              "title": "Ts Code"
+            },
+            "description": "证券代码（可选）"
+          },
+          {
+            "name": "signal_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "信号类型（可选）",
+              "title": "Signal Type"
+            },
+            "description": "信号类型（可选）"
+          },
+          {
+            "name": "min_confidence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 1,
+              "minimum": 0,
+              "description": "最低置信度阈值",
+              "default": 0.5,
+              "title": "Min Confidence"
+            },
+            "description": "最低置信度阈值"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "返回数量上限",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "返回数量上限"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Signals Api V1 Signals  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/signals/{signal_id}": {
+      "get": {
+        "tags": [
+          "交易信号",
+          "Signals"
+        ],
+        "summary": "获取信号详情",
+        "description": "获取指定信号的详细分析结果，包括触发因素和关联指标。",
+        "operationId": "get_signal_detail_api_v1_signals__signal_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "signal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Signal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Signal Detail Api V1 Signals  Signal Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtest/run": {
+      "post": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "Run Backtest",
+        "description": "执行单/多策略回测（V2引擎）\n\n前端发送格式（兼容多种）:\n{\n  \"ts_code\": \"000333.SZ\",\n  \"strategy\": \"ma-cross\",  // 或 \"strategies\": [\"ma-cross\", \"breakout\"]\n  \"start_date\": \"2025-06-12\",  // YYYY-MM-DD\n  \"end_date\": \"2026-06-12\",\n  \"initial_cash\": 100000.0,\n  \"params\": {\"slippage\": 0.001, \"commission_rate\": 0.00025}\n}",
+        "operationId": "run_backtest_api_v1_backtest_run_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/backtest/": {
+      "get": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "List Backtest Results",
+        "description": "列出最近回测结果（从数据库读取）",
+        "operationId": "list_backtest_results_api_v1_backtest__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/StrategyName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtest/status": {
+      "get": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "Backtest Status",
+        "description": "回测服务状态",
+        "operationId": "backtest_status_api_v1_backtest_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/backtest/{backtest_id}": {
+      "get": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "Get Backtest Detail",
+        "description": "按 ID 查询单条回测结果详情",
+        "operationId": "get_backtest_detail_api_v1_backtest__backtest_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "backtest_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Backtest Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtest/walk-forward/param-grids": {
+      "get": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "List Param Grids",
+        "description": "获取 Walk-Forward 可用参数网格定义\n\nArgs:\n    strategy: 可选，按策略名筛选（ma-cross / breakout / rsi / macd / kdj / vwm / bollinger / adx / obv / vbm / vpb / combo-vwm-bbr）\n\nReturns:\n    参数网格字典，未传入 strategy 时返回所有策略的网格",
+        "operationId": "list_param_grids_api_v1_backtest_walk_forward_param_grids_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtest/walk-forward": {
+      "post": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "Run Walk Forward",
+        "description": "执行真实 Walk-Forward 前进分析",
+        "operationId": "run_walk_forward_api_v1_backtest_walk_forward_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/backtest/walk-forward/results": {
+      "get": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "List Walkforward Results",
+        "description": "列出 Walk-Forward 分析历史（从数据库读取）",
+        "operationId": "list_walkforward_results_api_v1_backtest_walk_forward_results_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/backtest/walk-forward/results/{wf_id}": {
+      "get": {
+        "tags": [
+          "回测V2"
+        ],
+        "summary": "Get Walkforward Detail",
+        "description": "按 ID 查询 Walk-Forward 完整结果（含窗口详情）",
+        "operationId": "get_walkforward_detail_api_v1_backtest_walk_forward_results__wf_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "wf_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Wf Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/analyze": {
+      "post": {
+        "tags": [
+          "AI分析",
+          "AI Analysis"
+        ],
+        "summary": "发起多智能体分析",
+        "description": "调用多个 AI Agent 对指定股票进行分析。\n\nAgent 类型:\n- **fundamental_analyst** — 财务健康、PE/PB、营收增速\n- **technical_analyst** — K线形态、MACD/RSI/均线\n- **sentiment_analyst** — 新闻情感、社交媒体热度\n- **capital_flow_analyst** — 主力资金流向\n- **researcher** — 综合报告（自动包含，整合其他 Agent 输出）\n- **risk_manager** — 风险评估、仓位建议",
+        "operationId": "request_analysis_api_v1_ai_analyze_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Request Analysis Api V1 Ai Analyze Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ai/analysis/{analysis_id}": {
+      "get": {
+        "tags": [
+          "AI分析",
+          "AI Analysis"
+        ],
+        "summary": "获取分析结果",
+        "description": "获取多智能体分析的结果，包括各 Agent 的独立输出和综合建议。",
+        "operationId": "get_analysis_result_api_v1_ai_analysis__analysis_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "analysis_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Analysis Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Analysis Result Api V1 Ai Analysis  Analysis Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/review": {
+      "get": {
+        "tags": [
+          "AI分析",
+          "AI Analysis"
+        ],
+        "summary": "获取每日复盘",
+        "description": "获取指定日期的AI复盘分析结果。",
+        "operationId": "get_review_api_v1_ai_review_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Get Review Api V1 Ai Review Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
     },
     "/api/v1/ai/scan": {
       "post": {
-        "summary": "AI全市场选股扫描",
-        "tags": ["AI分析"],
-        "parameters": [
-          {"name": "strategy", "in": "query", "schema": {"type": "string", "default": "all"}},
-          {"name": "top_n", "in": "query", "schema": {"type": "integer", "default": 20}}
+        "tags": [
+          "AI分析",
+          "AI Analysis"
         ],
-        "responses": {"200": {"description": "扫描结果"}}
-      }
-    },
-    "/api/v1/ai/review": {
-      "get": {
-        "summary": "AI每日复盘分析",
-        "tags": ["AI分析"],
-        "parameters": [
-          {"name": "date", "in": "query", "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "复盘分析报告"}}
+        "summary": "AI选股扫描",
+        "description": "AI 智能扫描选股，基于技术面+基本面综合打分。",
+        "operationId": "ai_scan_api_v1_ai_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Ai Scan Api V1 Ai Scan Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/account/summary": {
       "get": {
-        "summary": "账户概要",
-        "tags": ["账户"],
-        "responses": {"200": {"description": "账户概要信息"}}
+        "tags": [
+          "账户"
+        ],
+        "summary": "Get Account Summary",
+        "description": "获取账户概要（从数据库读取）",
+        "operationId": "get_account_summary_api_v1_account_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/account": {
       "get": {
-        "summary": "账户详情",
-        "tags": ["账户"],
-        "responses": {"200": {"description": "账户详细信息"}}
+        "tags": [
+          "账户"
+        ],
+        "summary": "Get Account",
+        "description": "获取账户详情",
+        "operationId": "get_account_api_v1_account_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account/daily-values": {
+      "get": {
+        "tags": [
+          "账户"
+        ],
+        "summary": "Get Daily Values",
+        "description": "获取每日净值数据（用于盈亏曲线图）\n\n从最近交易记录按日期聚合盈亏，生成净值曲线。\n若无交易记录，返回空数组让前端显示空图表。",
+        "operationId": "get_daily_values_api_v1_account_daily_values_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/account/positions": {
       "get": {
-        "summary": "持仓列表",
-        "tags": ["账户"],
-        "parameters": [
-          {"name": "ts_code", "in": "query", "schema": {"type": "string"}}
+        "tags": [
+          "账户"
         ],
-        "responses": {"200": {"description": "持仓列表"}}
+        "summary": "Get Positions",
+        "description": "获取持仓列表（从数据库读取）",
+        "operationId": "get_positions_api_v1_account_positions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ts_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ts Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "tags": [
+          "告警管理"
+        ],
+        "summary": "获取告警列表",
+        "description": "获取最近的告警记录。",
+        "operationId": "list_alerts_api_v1_alerts_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Alerts Api V1 Alerts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/rules": {
+      "get": {
+        "tags": [
+          "告警管理"
+        ],
+        "summary": "获取告警规则",
+        "description": "获取所有告警规则。",
+        "operationId": "list_rules_api_v1_alerts_rules_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Rules Api V1 Alerts Rules Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "告警管理"
+        ],
+        "summary": "创建告警规则",
+        "description": "创建新告警规则。\n\n2026-09-29 修正：此前直接 `return {\"id\": 999, ...}` + \"规则已创建\" —— **根本没写库**，\n是典型的\"假成功\"（调用方以为建好了，`alert_rules` 永远 0 行）。\n本服务 API 层目前**没有任何写路径**（全服务只有 SELECT），给告警规则开写入口\n涉及审计/校验/回滚设计，不宜顺手加；故改为**如实返回未实现**，把写入留给\n迁移/脚本（`docs/init.sql` 播种 + `scripts/generate_alerts.py` 消费）。",
+        "operationId": "create_rule_api_v1_alerts_rules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Create Rule Api V1 Alerts Rules Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/alerts/stats": {
+      "get": {
+        "tags": [
+          "告警管理"
+        ],
+        "summary": "告警统计",
+        "description": "获取最近7天告警统计。",
+        "operationId": "alert_stats_api_v1_alerts_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Alert Stats Api V1 Alerts Stats Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/trades": {
       "get": {
-        "summary": "交易记录列表",
-        "tags": ["交易记录"],
-        "parameters": [
-          {"name": "limit", "in": "query", "schema": {"type": "integer", "default": 20}},
-          {"name": "offset", "in": "query", "schema": {"type": "integer", "default": 0}},
-          {"name": "direction", "in": "query", "schema": {"type": "string", "enum": ["BUY", "SELL"]}}
+        "tags": [
+          "交易记录",
+          "交易记录"
         ],
-        "responses": {"200": {"description": "交易记录列表"}}
+        "summary": "Get Trades",
+        "description": "获取交易记录列表（从数据库读取）",
+        "operationId": "get_trades_api_v1_trades_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/trades/stats": {
       "get": {
-        "summary": "交易统计",
-        "tags": ["交易记录"],
-        "responses": {"200": {"description": "交易统计数据"}}
+        "tags": [
+          "交易记录",
+          "交易记录"
+        ],
+        "summary": "Get Trade Stats",
+        "description": "获取交易统计（从数据库读取）",
+        "operationId": "get_trade_stats_api_v1_trades_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/scheduler/tasks": {
       "get": {
-        "summary": "列出所有定时任务",
-        "tags": ["定时任务"],
-        "responses": {"200": {"description": "定时任务列表"}}
+        "tags": [
+          "定时任务"
+        ],
+        "summary": "List Tasks",
+        "description": "列出所有定时任务",
+        "operationId": "list_tasks_api_v1_scheduler_tasks_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobStatus"
+                  },
+                  "type": "array",
+                  "title": "Response List Tasks Api V1 Scheduler Tasks Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/scheduler/tasks/{action}": {
       "post": {
-        "summary": "管理定时任务",
-        "description": "支持 pause/resume/remove 操作",
-        "tags": ["定时任务"],
-        "parameters": [
-          {"name": "action", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "job_id", "in": "query", "required": true, "schema": {"type": "string"}}
+        "tags": [
+          "定时任务"
         ],
-        "responses": {"200": {"description": "操作结果"}}
+        "summary": "Manage Task",
+        "description": "管理任务: pause / resume / remove / refresh",
+        "operationId": "manage_task_api_v1_scheduler_tasks__action__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Action"
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scheduler/tasks/refresh": {
+      "get": {
+        "tags": [
+          "定时任务"
+        ],
+        "summary": "Refresh Tasks Get",
+        "description": "刷新任务列表（GET 便利端点）",
+        "operationId": "refresh_tasks_get_api_v1_scheduler_tasks_refresh_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/scheduler/status": {
       "get": {
-        "summary": "调度器运行状态",
-        "tags": ["定时任务"],
-        "responses": {"200": {"description": "调度器状态"}}
+        "tags": [
+          "定时任务"
+        ],
+        "summary": "Scheduler Status",
+        "description": "调度器运行状态",
+        "operationId": "scheduler_status_api_v1_scheduler_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/scheduler/health-monitor/status": {
+      "get": {
+        "tags": [
+          "定时任务"
+        ],
+        "summary": "Health Monitor Status",
+        "description": "获取所有微服务健康状态（供前端告警页轮询）",
+        "operationId": "health_monitor_status_api_v1_scheduler_health_monitor_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/scheduler/health-monitor/test-alert": {
+      "post": {
+        "tags": [
+          "定时任务"
+        ],
+        "summary": "Health Monitor Test Alert",
+        "description": "发送测试告警（手动触发）：未配置 Webhook 返回 503，业务码失败返回 502",
+        "operationId": "health_monitor_test_alert_api_v1_scheduler_health_monitor_test_alert_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
       }
     },
     "/api/v1/strategies/": {
       "get": {
-        "summary": "策略列表",
-        "tags": ["策略市场"],
-        "parameters": [
-          {"name": "type", "in": "query", "schema": {"type": "string", "enum": ["builtin", "custom"]}},
-          {"name": "status", "in": "query", "schema": {"type": "string", "enum": ["active", "draft", "archived"]}}
+        "tags": [
+          "策略市场"
         ],
-        "responses": {"200": {"description": "策略列表"}}
-      },
-      "post": {
-        "summary": "创建自定义策略",
-        "tags": ["策略市场"],
-        "responses": {"200": {"description": "创建结果"}}
-      }
-    },
-    "/api/v1/strategies/{strategy_id}": {
-      "get": {
-        "summary": "策略详情",
-        "tags": ["策略市场"],
-        "parameters": [
-          {"name": "strategy_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+        "summary": "List Strategies",
+        "description": "策略列表",
+        "operationId": "list_strategies_api_v1_strategies__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
         ],
-        "responses": {"200": {"description": "策略详情"}}
-      },
-      "put": {
-        "summary": "更新策略",
-        "tags": ["策略市场"],
         "parameters": [
-          {"name": "strategy_id", "in": "path", "required": true, "schema": {"type": "integer"}}
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "过滤类型: builtin/custom",
+              "title": "Type"
+            },
+            "description": "过滤类型: builtin/custom"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "过滤状态: active/draft/archived",
+              "default": "active",
+              "title": "Status"
+            },
+            "description": "过滤状态: active/draft/archived"
+          }
         ],
-        "responses": {"200": {"description": "更新结果"}}
-      },
-      "delete": {
-        "summary": "删除策略",
-        "description": "内置策略不可删除",
-        "tags": ["策略市场"],
-        "parameters": [
-          {"name": "strategy_id", "in": "path", "required": true, "schema": {"type": "integer"}}
-        ],
-        "responses": {"200": {"description": "删除结果"}}
-      }
-    },
-    "/api/v1/strategies/{strategy_id}/backtest": {
-      "post": {
-        "summary": "对指定策略运行回测",
-        "tags": ["策略市场"],
-        "parameters": [
-          {"name": "strategy_id", "in": "path", "required": true, "schema": {"type": "integer"}},
-          {"name": "ts_code", "in": "query", "required": true, "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "回测结果"}}
-      }
-    },
-    "/api/v1/strategies/compare": {
-      "post": {
-        "summary": "多策略对比回测",
-        "tags": ["策略市场"],
-        "responses": {"200": {"description": "对比结果"}}
-      }
-    },
-    "/api/v1/strategies/ranking": {
-      "get": {
-        "summary": "策略排行榜",
-        "tags": ["策略市场"],
-        "parameters": [
-          {"name": "metric", "in": "query", "schema": {"type": "string", "enum": ["sharpe", "total_return", "win_rate"]}}
-        ],
-        "responses": {"200": {"description": "排行榜"}}
-      }
-    },
-    "/api/v1/execution/signal-execute": {
-      "post": {
-        "summary": "执行交易信号",
-        "description": "提交订单到 execution-service",
-        "tags": ["执行联动"],
-        "responses": {"200": {"description": "执行结果"}}
-      }
-    },
-    "/api/v1/execution/positions": {
-      "get": {
-        "summary": "代理查询持仓",
-        "description": "转发到 execution-service 持仓查询",
-        "tags": ["执行联动"],
-        "parameters": [
-          {"name": "account_id", "in": "query", "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "持仓列表"}}
-      }
-    },
-    "/api/v1/execution/risk-check/{ts_code}": {
-      "get": {
-        "summary": "代理风控检查",
-        "tags": ["执行联动"],
-        "parameters": [
-          {"name": "ts_code", "in": "path", "required": true, "schema": {"type": "string"}}
-        ],
-        "responses": {"200": {"description": "风控检查结果"}}
-      }
-    },
-    "/api/v1/execution/config": {
-      "get": {
-        "summary": "获取自动交易配置",
-        "tags": ["执行联动"],
-        "responses": {"200": {"description": "配置信息"}}
-      },
-      "post": {
-        "summary": "设置自动交易配置",
-        "tags": ["执行联动"],
-        "responses": {"200": {"description": "配置结果"}}
-      }
-    },
-    "/api/v1/config/data-source": {
-      "get": {
-        "summary": "获取当前数据源配置",
-        "tags": ["数据源配置"],
         "responses": {
           "200": {
-            "description": "数据源状态",
+            "description": "Successful Response",
             "content": {
               "application/json": {
-                "example": {
-                  "current_source": "tushare",
-                  "available_sources": ["tdx", "tushare", "akshare"]
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -548,33 +1725,2003 @@
         }
       },
       "post": {
-        "summary": "切换数据源",
-        "tags": ["数据源配置"],
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Create Strategy",
+        "description": "创建自定义策略",
+        "operationId": "create_strategy_api_v1_strategies__post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
-              "example": {"source": "tdx"}
+              "schema": {
+                "$ref": "#/components/schemas/StrategyCreate"
+              }
             }
           }
         },
         "responses": {
-          "200": {"description": "切换结果"},
-          "400": {"description": "无效的数据源名称"}
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/strategies/ranking": {
+      "get": {
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Strategy Ranking",
+        "description": "策略排行榜",
+        "operationId": "strategy_ranking_api_v1_strategies_ranking_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "排序指标: sharpe/total_return/win_rate",
+              "default": "sharpe",
+              "title": "Metric"
+            },
+            "description": "排序指标: sharpe/total_return/win_rate"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/strategies/{strategy_id}": {
+      "get": {
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Get Strategy",
+        "description": "策略详情",
+        "operationId": "get_strategy_api_v1_strategies__strategy_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "strategy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Strategy Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Update Strategy",
+        "description": "更新策略",
+        "operationId": "update_strategy_api_v1_strategies__strategy_id__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "strategy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Strategy Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StrategyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Delete Strategy",
+        "description": "删除策略（内置策略不可删除）",
+        "operationId": "delete_strategy_api_v1_strategies__strategy_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "strategy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Strategy Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/strategies/compare": {
+      "post": {
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Compare Strategies",
+        "description": "多策略对比回测",
+        "operationId": "compare_strategies_api_v1_strategies_compare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/strategies/{strategy_id}/backtest": {
+      "post": {
+        "tags": [
+          "策略市场"
+        ],
+        "summary": "Backtest Strategy",
+        "description": "对指定策略运行回测",
+        "operationId": "backtest_strategy_api_v1_strategies__strategy_id__backtest_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "strategy_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Strategy Id"
+            }
+          },
+          {
+            "name": "ts_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "000001",
+              "title": "Ts Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/signal-execute": {
+      "post": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Execute Signal",
+        "description": "Execute a trading signal by submitting order to execution-service",
+        "operationId": "execute_signal_api_v1_execution_signal_execute_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalExecuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/execution/positions": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Get Execution Positions",
+        "description": "Proxy to execution-service positions",
+        "operationId": "get_execution_positions_api_v1_execution_positions_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "REAL_001",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/risk-check/{ts_code}": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Check Execution Risk",
+        "description": "Proxy risk check to execution-service",
+        "operationId": "check_execution_risk_api_v1_execution_risk_check__ts_code__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ts_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ts Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/config": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Get Auto Trade Config",
+        "description": "Get current auto-trade configuration",
+        "operationId": "get_auto_trade_config_api_v1_execution_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Update Auto Trade Config",
+        "description": "Update auto-trade configuration (runtime only, not persisted)",
+        "operationId": "update_auto_trade_config_api_v1_execution_config_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoTradeConfig"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/execution/v1/positions/": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Get Execution Positions V1",
+        "description": "Proxy to execution-service positions (v1 compat)",
+        "operationId": "get_execution_positions_v1_api_v1_execution_v1_positions__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "REAL_001",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/v1/positions/summary": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Get Execution Positions Summary V1",
+        "description": "账户资金/持仓摘要（兼容 orders.html）：真实读取 accounts 表，不再伪造 10 万现金。",
+        "operationId": "get_execution_positions_summary_v1_api_v1_execution_v1_positions_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "REAL_001",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/v1/orders/": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Get Execution Orders V1",
+        "description": "订单列表（兼容 orders.html v1 路由）",
+        "operationId": "get_execution_orders_v1_api_v1_execution_v1_orders__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "REAL_001",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/v1/orders/submit": {
+      "post": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Post Execution Order Submit V1",
+        "description": "提交订单兼容端点：转发 execution-service 真实下单（原为返回 MOCK 的假成功桩）。",
+        "operationId": "post_execution_order_submit_v1_api_v1_execution_v1_orders_submit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompatOrderSubmitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/execution/v1/orders/{order_id}/cancel": {
+      "post": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Cancel Execution Order V1",
+        "description": "撤单兼容端点：转发 execution-service POST /api/v1/orders/{order_id}/cancel。",
+        "operationId": "cancel_execution_order_v1_api_v1_execution_v1_orders__order_id__cancel_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Order Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/execution/v1/positions/close": {
+      "post": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Close Execution Position V1",
+        "description": "平仓兼容端点：转发 execution-service POST /api/v1/positions/close。",
+        "operationId": "close_execution_position_v1_api_v1_execution_v1_positions_close_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompatClosePositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/execution/health": {
+      "get": {
+        "tags": [
+          "执行联动",
+          "交易执行"
+        ],
+        "summary": "Execution Health",
+        "description": "执行服务健康检查：真实探测 execution-service /health；不可达或非 healthy 返回 503。",
+        "operationId": "execution_health_api_v1_execution_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/config/data-source": {
+      "get": {
+        "tags": [
+          "数据源配置",
+          "数据源配置"
+        ],
+        "summary": "Get Data Source",
+        "description": "获取当前数据源状态",
+        "operationId": "get_data_source_api_v1_config_data_source_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Data Source Api V1 Config Data Source Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "数据源配置",
+          "数据源配置"
+        ],
+        "summary": "Set Data Source",
+        "description": "切换数据源",
+        "operationId": "set_data_source_api_v1_config_data_source_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DataSourceSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Set Data Source Api V1 Config Data Source Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stock-insight/scan": {
+      "post": {
+        "tags": [
+          "Stock Insight选股"
+        ],
+        "summary": "Trigger Stock Scan",
+        "description": "触发Stock Insight选股扫描\n\n支持三种扫描类型：\n- mainboard: 主板精选（惩罚机制+板块去重）\n- rational: 理性10选股（长线5只+短线5只）\n- ml: ML增强扫描（两阶段回退+ML预测）\n\n示例请求：\n```json\n{\n    \"scan_type\": \"mainboard\",\n    \"top_n\": 10,\n    \"owned_codes\": [\"600519\", \"000858\"],\n    \"mode\": \"mainboard\"\n}\n```",
+        "operationId": "trigger_stock_scan_api_v1_stock_insight_scan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stock-insight/results/{scan_id}": {
+      "get": {
+        "tags": [
+          "Stock Insight选股"
+        ],
+        "summary": "Get Scan Result",
+        "description": "查询扫描结果\n\n根据scan_id获取扫描任务的执行结果",
+        "operationId": "get_scan_result_api_v1_stock_insight_results__scan_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stock-insight/latest": {
+      "get": {
+        "tags": [
+          "Stock Insight选股"
+        ],
+        "summary": "Get Latest Scan Results",
+        "description": "获取最新选股结果\n\n返回最近一次成功的扫描结果",
+        "operationId": "get_latest_scan_results_api_v1_stock_insight_latest_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "scan_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "扫描类型: mainboard/rational/ml",
+              "default": "mainboard",
+              "title": "Scan Type"
+            },
+            "description": "扫描类型: mainboard/rational/ml"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "返回股票数量",
+              "default": 10,
+              "title": "Limit"
+            },
+            "description": "返回股票数量"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/stock-insight/types": {
+      "get": {
+        "tags": [
+          "Stock Insight选股"
+        ],
+        "summary": "Get Scan Types",
+        "description": "获取支持的扫描类型列表\n\n返回所有可用的选股算法类型",
+        "operationId": "get_scan_types_api_v1_stock_insight_types_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stock-insight/health": {
+      "get": {
+        "tags": [
+          "Stock Insight选股"
+        ],
+        "summary": "Health Check",
+        "description": "健康检查接口",
+        "operationId": "health_check_api_v1_stock_insight_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Metrics",
+        "description": "Prometheus metrics endpoint",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/{filename}": {
+      "get": {
+        "summary": "Serve Dashboard",
+        "description": "Dashboard 静态文件 — 所有 API 路由优先匹配，未匹配走此兜底",
+        "operationId": "serve_dashboard__filename__get",
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Filename"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
         }
       }
     }
   },
+  "components": {
+    "schemas": {
+      "AlertRule": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "condition": {
+            "type": "string",
+            "title": "Condition"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level",
+            "default": "warning"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "condition",
+          "threshold"
+        ],
+        "title": "AlertRule"
+      },
+      "AnalysisRequest": {
+        "properties": {
+          "ts_code": {
+            "type": "string",
+            "pattern": "^\\d{6}\\.(SZ|SH)$",
+            "title": "Ts Code",
+            "example": "000001.SZ"
+          },
+          "agents": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agents",
+            "description": "Agent 列表（可选，默认全部）:\n- fundamental_analyst: 基本面分析（财务健康、估值）\n- technical_analyst: 技术面分析（形态、指标）\n- sentiment_analyst: 情绪面分析（新闻、社交媒体）\n- capital_flow_analyst: 资金面分析（北向资金、大单流向）\n- researcher: 综合所有 Agent 输出生成最终报告\n- risk_manager: 风险评估和仓位建议",
+            "example": [
+              "fundamental_analyst",
+              "technical_analyst",
+              "researcher"
+            ]
+          },
+          "model_preference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Preference",
+            "description": "偏好模型（可选）",
+            "example": "deepseek-v4-pro"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts_code"
+        ],
+        "title": "AnalysisRequest",
+        "description": "AI 分析请求",
+        "example": {
+          "agents": [
+            "fundamental_analyst",
+            "technical_analyst"
+          ],
+          "ts_code": "000001.SZ"
+        }
+      },
+      "AutoTradeConfig": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "max_order_amount": {
+            "type": "number",
+            "title": "Max Order Amount",
+            "default": 50000
+          },
+          "allowed_strategies": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyName"
+            },
+            "type": "array",
+            "title": "Allowed Strategies",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "AutoTradeConfig"
+      },
+      "CompareRequest": {
+        "properties": {
+          "strategy_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Strategy Ids"
+          },
+          "ts_code": {
+            "type": "string",
+            "title": "Ts Code",
+            "default": "000001"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy_ids"
+        ],
+        "title": "CompareRequest"
+      },
+      "CompatClosePositionRequest": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id",
+            "default": "REAL_001"
+          },
+          "ts_code": {
+            "type": "string",
+            "title": "Ts Code"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts_code",
+          "quantity",
+          "price"
+        ],
+        "title": "CompatClosePositionRequest",
+        "description": "orders.html 兼容平仓请求（转发 execution-service /api/v1/positions/close）。"
+      },
+      "CompatOrderSubmitRequest": {
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "title": "Account Id",
+            "default": "REAL_001"
+          },
+          "ts_code": {
+            "type": "string",
+            "title": "Ts Code"
+          },
+          "direction": {
+            "type": "string",
+            "title": "Direction"
+          },
+          "order_type": {
+            "type": "string",
+            "title": "Order Type",
+            "default": "LIMIT"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity",
+            "default": 100
+          },
+          "trigger_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Price"
+          },
+          "strategy_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts_code",
+          "direction"
+        ],
+        "title": "CompatOrderSubmitRequest",
+        "description": "orders.html 兼容下单请求（转发 execution-service /api/v1/orders/submit）。"
+      },
+      "DataSourceSwitch": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "title": "DataSourceSwitch",
+        "description": "数据源切换请求"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "JobStatus": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "next_run_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run Time"
+          },
+          "trigger": {
+            "type": "string",
+            "title": "Trigger",
+            "default": ""
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "JobStatus"
+      },
+      "LatestResult": {
+        "properties": {
+          "scan_type": {
+            "type": "string",
+            "title": "Scan Type",
+            "description": "扫描类型"
+          },
+          "timestamp": {
+            "type": "string",
+            "title": "Timestamp",
+            "description": "结果时间"
+          },
+          "stocks": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Stocks",
+            "description": "股票列表"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "股票数量"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_type",
+          "timestamp",
+          "stocks",
+          "total"
+        ],
+        "title": "LatestResult",
+        "description": "最新结果模型"
+      },
+      "ScanRequest": {
+        "properties": {
+          "scan_type": {
+            "type": "string",
+            "title": "Scan Type",
+            "description": "扫描类型: mainboard(主板精选), rational(理性10选股), ml(ML增强扫描)",
+            "default": "mainboard"
+          },
+          "top_n": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Top N",
+            "description": "返回股票数量",
+            "default": 10
+          },
+          "owned_codes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owned Codes",
+            "description": "已持仓代码列表"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "description": "ML扫描模式: mainboard(主板)或all(全市场)",
+            "default": "mainboard"
+          }
+        },
+        "type": "object",
+        "title": "ScanRequest",
+        "description": "扫描请求模型"
+      },
+      "ScanResult": {
+        "properties": {
+          "scan_id": {
+            "type": "string",
+            "title": "Scan Id",
+            "description": "扫描任务ID"
+          },
+          "scan_type": {
+            "type": "string",
+            "title": "Scan Type",
+            "description": "扫描类型"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "状态: pending/running/completed/failed"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At",
+            "description": "创建时间"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At",
+            "description": "完成时间"
+          },
+          "total_stocks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Stocks",
+            "description": "选中股票数量",
+            "default": 0
+          },
+          "stocks": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stocks",
+            "description": "股票列表"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "错误信息"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_id",
+          "scan_type",
+          "status",
+          "created_at"
+        ],
+        "title": "ScanResult",
+        "description": "扫描结果模型"
+      },
+      "SignalExecuteRequest": {
+        "properties": {
+          "ts_code": {
+            "type": "string",
+            "title": "Ts Code"
+          },
+          "direction": {
+            "type": "string",
+            "title": "Direction"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "quantity": {
+            "type": "integer",
+            "title": "Quantity"
+          },
+          "strategy_name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StrategyName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id",
+            "default": "REAL_001"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ts_code",
+          "direction",
+          "price",
+          "quantity"
+        ],
+        "title": "SignalExecuteRequest"
+      },
+      "StrategyCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "params": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Params",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "StrategyCreate"
+      },
+      "StrategyName": {
+        "type": "string",
+        "enum": [
+          "ma-cross",
+          "breakout",
+          "rsi",
+          "macd",
+          "kdj",
+          "vwm",
+          "bollinger",
+          "adx",
+          "obv",
+          "vbm",
+          "combo-vwm-bbr",
+          "vpb"
+        ],
+        "title": "StrategyName",
+        "description": "回测策略名称枚举\n\n值直接使用底层内部标识符（小写 + 连字符），可无缝替换 str 用法。\nPydantic v2 自动将传入字符串转为枚举成员（大小写不敏感已内置）。"
+      },
+      "StrategyUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "title": "StrategyUpdate"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "APIKeyHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    }
+  },
   "tags": [
-    {"name": "系统", "description": "系统级端点和健康检查"},
-    {"name": "股票数据", "description": "实时行情、K线、基本面、资金流向等"},
-    {"name": "交易信号", "description": "AI生成的买卖信号"},
-    {"name": "回测", "description": "策略回测引擎 V1 & V2"},
-    {"name": "AI分析", "description": "多智能体AI股票分析和选股"},
-    {"name": "账户", "description": "账户与持仓管理"},
-    {"name": "交易记录", "description": "交易历史记录"},
-    {"name": "定时任务", "description": "调度任务管理"},
-    {"name": "策略市场", "description": "策略CRUD和排行榜"},
-    {"name": "执行联动", "description": "与execution-service的代理接口"},
-    {"name": "数据源配置", "description": "运行时数据源切换（tdx/tushare/akshare）"}
+    {
+      "name": "Stocks",
+      "description": "股票池管理 — 标的基本面查询、K线数据、多维度筛选"
+    },
+    {
+      "name": "Signals",
+      "description": "交易信号 — 策略信号生成、信号历史、实时推送"
+    },
+    {
+      "name": "Backtest",
+      "description": "策略回测 — 历史数据模拟交易、收益归因、参数优化"
+    },
+    {
+      "name": "AI Analysis",
+      "description": "AI 分析 — 多智能体（基本面/技术面/情绪面）联合分析"
+    },
+    {
+      "name": "Health",
+      "description": "健康检查 — 服务可用性、数据源连通性"
+    }
   ]
 }

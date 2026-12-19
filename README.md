@@ -13,7 +13,7 @@
 ├─────────────────────────────────────────────────────┤
 │  策略研究服务 (FastAPI)         交易执行服务          │
 │  ├─ Tushare/AKShare数据源      ├─ MiniQMT接口       │
-│  ├─ 5种回测策略                ├─ 订单管理           │
+│  ├─ 12种策略（11基础+COMBO）    ├─ 订单管理           │
 │  ├─ DeepSeek AI多智能体分析     └─ 风险控制           │
 │  ├─ AI模型智能调度器                                 │
 │  └─ WebSocket实时推送                                │
@@ -31,8 +31,8 @@
 
 ### 策略服务（必须）
 ```bash
+pip install -e ".[strategy,shared,dev]"
 cd strategy-service
-pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 访问 http://localhost:8000/docs 查看API文档
@@ -61,21 +61,24 @@ nginx -c /path/to/monitoring/nginx-local.conf
 | DEEPSEEK_API_KEY | AI分析模型 | https://platform.deepseek.com |
 | FEISHU_WEBHOOK | 飞书告警通知 | 飞书群机器人 |
 
-## API端点（共25个）
+## API端点（共93个：strategy 59 / execution 23 / ai-scheduler 11）
 
 | 分组 | 端点 | 说明 |
 |------|------|------|
-| 📈 股票数据 | `GET /api/v1/stocks/realtime/{code}` | 个股实时行情 |
+| 📈 股票数据 | `GET /api/v1/stocks/realtime/{ts_code}` | 个股实时行情 |
 | | `GET /api/v1/stocks/index/realtime` | 指数实时行情 |
-| 🤖 AI分析 | `POST /api/v1/ai/analyze/{ts_code}` | 多智能体分析 |
+| 🤖 AI分析 | `POST /api/v1/ai/analyze` | 多智能体分析 |
 | | `POST /api/v1/ai/scan` | AI全市场选股 |
-| | `GET /api/v1/ai/models` | AI模型列表 |
+| | `POST /api/v1/ai/review` | AI复盘 |
 | 📊 回测 | `POST /api/v1/backtest/run` | 策略回测 |
-| | `GET /api/v1/backtest/strategies` | 策略列表 |
+| | `POST /api/v1/backtest/walk-forward` | 前进分析（Walk-Forward） |
+| | `GET /api/v1/backtest/` | 回测结果列表 |
 | 💰 账户 | `GET /api/v1/account/summary` | 账户概要 |
 | | `GET /api/v1/account/positions` | 持仓列表 |
 | 📋 交易 | `GET /api/v1/trades/stats` | 交易统计 |
 | 💬 WebSocket | `ws://localhost:8000/ws` | 实时行情推送 |
+
+完整 93 个端点清单见 `docs/api/README.md` 与 `docs/api/*.json`（按 OpenAPI `paths` 路径计数）。
 
 ## AI模型调度
 
@@ -100,7 +103,7 @@ nginx -c /path/to/monitoring/nginx-local.conf
 
 ```bash
 cd strategy-service
-pytest tests/ -v          # 50个测试用例
+pytest tests/ -v          # strategy-service 1614 个测试用例（最近本地结果：1611 passed, 3 skipped）
 ```
 
 ## 技术栈
