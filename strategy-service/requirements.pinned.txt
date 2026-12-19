@@ -162,7 +162,7 @@ SQLAlchemy==2.1.8
 stack-data==0.6.3
 starlette==1.11.1
 tabulate==0.10.0
-technical==1.7.0
+technical==1.8.0
 threadpoolctl==3.8.0
 tqdm==4.70.2
 traitlets==5.16.1
