@@ -11,6 +11,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     Numeric,
@@ -180,6 +181,41 @@ class TradingSignal(Base):
     executed_at = Column(DateTime)
     execution_result = Column(JSON)
     created_at = Column(DateTime, server_default=func.now())
+
+
+class SignalLog(Base):
+    """信号账本表（3-1a，2026-12-19）—— 影子账本，不关联实盘账户。
+
+    与旧 `trading_signal` 的区别：
+      · 不对 `stock_pool.ts_code` 建外键（旧表外键依赖 stock_pool 导致写前必须入池）；
+      · 用 `idempotency_key` 唯一约束保证幂等（同一交易日/标的/策略/版本/方向只记一条）；
+      · `signal_id` 由幂等键 UUIDv5 派生（稳定可复现），`run_id` 标识一次报告批次；
+      · 明确记录 `confidence_definition`，避免把二值信号当成校准概率。
+    """
+
+    __tablename__ = "signal_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    signal_id = Column(UUID(as_uuid=True), unique=True, nullable=False)
+    run_id = Column(String(64), nullable=False, index=True)
+    idempotency_key = Column(String(64), unique=True, nullable=False)
+    trade_date = Column(Date, nullable=False, index=True)
+    ts_code = Column(String(20), nullable=False, index=True)
+    name = Column(String(50), default="")
+    strategy_name = Column(String(50), nullable=False)
+    strategy_version = Column(String(20), nullable=False)
+    direction = Column(String(10), nullable=False)  # BUY / SELL
+    confidence = Column(Numeric(6, 4))
+    confidence_definition = Column(Text, nullable=False)
+    raw_signal = Column(JSON)
+    signal_status = Column(String(16))  # valid / invalid / unknown
+    executable = Column(Boolean, nullable=True)
+    input_asof = Column(DateTime, nullable=True)
+    quote_source = Column(String(32))
+    source = Column(String(20))  # portfolio / watchlist / manual / optimized_pool
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (Index("ix_signal_log_trade_date_strategy", "trade_date", "strategy_name"),)
 
 
 class BacktestResult(Base):

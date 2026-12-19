@@ -9,6 +9,7 @@ from .models import (
     DailyQuote,
     Order,
     Position,
+    SignalLog,
     StockInfo,
     StockPool,
     Trade,

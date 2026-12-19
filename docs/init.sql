@@ -714,3 +714,34 @@ ALTER TABLE stock_info      ADD COLUMN IF NOT EXISTS circ_mv NUMERIC(20,2);
 ALTER TABLE stock_info      ADD COLUMN IF NOT EXISTS dividend_yield NUMERIC(10,4);
 ALTER TABLE backtest_results ADD COLUMN IF NOT EXISTS backtest_details_compressed BYTEA;
 -- walk_forward_results 整表缺失 → 建表见 migrations/2026-10-12_align_code_and_schema.sql
+
+-- ════════════════════════════════════════════════════════════════════
+-- 2026-12-19 信号账本（3-1a）：影子账本 signal_log（不关联实盘账户、不建 stock_pool 外键）
+-- 迁移脚本：docs/migrations/2026-12-19_signal_log.sql
+-- ════════════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS signal_log (
+    id SERIAL PRIMARY KEY,
+    signal_id UUID NOT NULL UNIQUE,
+    run_id VARCHAR(64) NOT NULL,
+    idempotency_key VARCHAR(64) NOT NULL UNIQUE,
+    trade_date DATE NOT NULL,
+    ts_code VARCHAR(20) NOT NULL,
+    name VARCHAR(50),
+    strategy_name VARCHAR(50) NOT NULL,
+    strategy_version VARCHAR(20) NOT NULL,
+    direction VARCHAR(10) NOT NULL,
+    confidence NUMERIC(6,4),
+    confidence_definition TEXT NOT NULL,
+    raw_signal JSON,
+    signal_status VARCHAR(16),
+    executable BOOLEAN,
+    input_asof TIMESTAMP WITHOUT TIME ZONE,
+    quote_source VARCHAR(32),
+    source VARCHAR(20),
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_signal_log_run_id ON signal_log (run_id);
+CREATE INDEX IF NOT EXISTS ix_signal_log_trade_date ON signal_log (trade_date);
+CREATE INDEX IF NOT EXISTS ix_signal_log_ts_code ON signal_log (ts_code);
+CREATE INDEX IF NOT EXISTS ix_signal_log_trade_date_strategy ON signal_log (trade_date, strategy_name);
+COMMENT ON TABLE signal_log IS '信号账本（影子，3-1a）：幂等键唯一，不关联实盘账户';
