@@ -250,6 +250,27 @@ class EnhancedBacktestEngine(_DataPrepMixin, _SimulationMixin, _WalkForwardMixin
         bench_nav = self._calc_benchmark_nav(benchmark_data, common_dates)
         self._enrich_equity_curve(bench_nav)
         result = self._build_result(bench_nav)
+        # 3-6：每次回测结束做独立 Decimal 账本自检（不导入撮合代码）；不一致仅告警不改变结果
+        try:
+            from services.ledger_reconcile import reconcile_trades
+
+            reconciliation = reconcile_trades(
+                result.trades,
+                initial_cash=self.config.initial_cash,
+                commission_rate=self.config.commission_rate,
+                stamp_tax=self.config.stamp_tax,
+                slippage=self.config.slippage,
+                expected_final_cash=self.cash,
+            )
+            result.ledger_reconciliation = reconciliation
+            if not reconciliation.get("ok"):
+                logger.warning(
+                    "BacktestEngine: 独立账本对账不一致 mismatch_count=%d",
+                    reconciliation.get("mismatch_count", 0),
+                )
+        except Exception as exc:  # noqa: BLE001 — 自检失败不影响回测结果
+            logger.warning("BacktestEngine: 独立账本对账异常 %s", type(exc).__name__)
+            result.ledger_reconciliation = {"ok": False, "error": type(exc).__name__}
 
         duration_ms = (time.monotonic() - t0) * 1000
         logger.info(

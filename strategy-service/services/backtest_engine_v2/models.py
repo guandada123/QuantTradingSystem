@@ -87,3 +87,5 @@ class BacktestResult:
     losing_trades: int = 0
     avg_hold_days: float = 0.0
     backtest_id: str = field(default_factory=lambda: str(uuid.uuid4())[:8])
+    # 账本自检（3-6）：独立 Decimal 重算对账结果（每次 run 自动填充）
+    ledger_reconciliation: dict = field(default_factory=dict)
