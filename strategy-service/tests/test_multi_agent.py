@@ -11,9 +11,12 @@
 - 多智能体交易系统编排
 """
 
+import sys
+import types
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 from services.multi_agent import (
     AnalysiResult,
@@ -390,6 +393,94 @@ class TestFundamentalAnalyst:
         agent = FundamentalAnalyst()
         result = agent.analyze(stock_data, context={"market_trend": "bullish"})
         assert isinstance(result, AnalysiResult)
+
+    def test_roe_uses_renamed_indicator_api_long_table(self):
+        """akshare >=1.20.41：走 stock_financial_key_indicator_ths 长表取最新年度 ROE"""
+        long_df = pd.DataFrame(
+            {
+                "report_date": ["2024-12-31", "2025-12-31", "2025-12-31"],
+                "metric_name": [
+                    "index_weighted_avg_roe",
+                    "index_weighted_avg_roe",
+                    "index_full_diluted_roe",
+                ],
+                "value": ["6.0000", "5.5600", "5.4593"],
+            }
+        )
+        # 故意只给新接口：若代码仍调用已移除的旧接口会 AttributeError → ROE 留 N/A
+        mock_ak = types.ModuleType("akshare")
+        mock_ak.stock_financial_key_indicator_ths = MagicMock(return_value=long_df)
+        mock_ak.stock_individual_info_em = MagicMock(side_effect=RuntimeError("skip PE/PB"))
+
+        with patch.dict(sys.modules, {"akshare": mock_ak}):
+            result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
+
+        assert result["roe"] == "5.6%"
+        mock_ak.stock_financial_key_indicator_ths.assert_called_once_with(
+            symbol="600584", indicator="按年度"
+        )
+
+    def test_roe_picks_latest_report_date_not_row_order(self):
+        """长表乱序时按 report_date 取最新，不依赖接口返回顺序"""
+        long_df = pd.DataFrame(
+            {
+                "report_date": ["2023-12-31", "2025-12-31", "2024-12-31"],
+                "metric_name": ["index_weighted_avg_roe"] * 3,
+                "value": ["5.81", "5.56", "6.00"],
+            }
+        )
+        mock_ak = types.ModuleType("akshare")
+        mock_ak.stock_financial_key_indicator_ths = MagicMock(return_value=long_df)
+        mock_ak.stock_individual_info_em = MagicMock(side_effect=RuntimeError("skip PE/PB"))
+
+        with patch.dict(sys.modules, {"akshare": mock_ak}):
+            result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
+
+        assert result["roe"] == "5.6%"
+
+    def test_roe_falls_back_to_legacy_wide_api(self):
+        """旧环境（akshare <1.20.41）只有 stock_financial_abstract_ths 宽表时仍能取数"""
+        wide_df = pd.DataFrame(
+            {
+                "报告期": ["2024", "2025"],
+                "净资产收益率": ["6.00%", "5.56%"],
+                "净资产收益率-摊薄": ["5.83%", "5.46%"],
+            }
+        )
+        mock_ak = types.ModuleType("akshare")
+        mock_ak.stock_financial_abstract_ths = MagicMock(return_value=wide_df)
+        mock_ak.stock_individual_info_em = MagicMock(side_effect=RuntimeError("skip PE/PB"))
+
+        with patch.dict(sys.modules, {"akshare": mock_ak}):
+            result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
+
+        assert result["roe"] == "5.6%"
+
+    @pytest.mark.parametrize(
+        "frame",
+        [
+            None,
+            pd.DataFrame({"report_date": ["2025-12-31"], "metric_name": ["other"], "value": ["1"]}),
+            pd.DataFrame(
+                {
+                    "report_date": ["2025-12-31"],
+                    "metric_name": ["index_weighted_avg_roe"],
+                    "value": ["not-a-number"],
+                }
+            ),
+            pd.DataFrame({"报告期": ["2025"], "总资产": ["1"]}),
+        ],
+    )
+    def test_roe_missing_or_unparsable_keeps_na(self, frame):
+        """无 ROE 行/格式不对/无法解析 → 保持 N/A，不编造数值"""
+        mock_ak = types.ModuleType("akshare")
+        mock_ak.stock_financial_key_indicator_ths = MagicMock(return_value=frame)
+        mock_ak.stock_individual_info_em = MagicMock(side_effect=RuntimeError("skip PE/PB"))
+
+        with patch.dict(sys.modules, {"akshare": mock_ak}):
+            result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
+
+        assert result["roe"] == "N/A"
 
 
 class TestTechnicalAnalyst:

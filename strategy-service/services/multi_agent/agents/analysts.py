@@ -14,6 +14,53 @@ from ..prompts import SYSTEM_PROMPTS
 
 logger = logging.getLogger("services.multi_agent.agents")
 
+_ROE_METRIC = "index_weighted_avg_roe"
+
+
+def _latest_roe(fina) -> float | None:
+    """Extract the latest annual ROE (%) from THS financial indicator frames.
+
+    akshare >= 1.20.41 removed ``stock_financial_abstract_ths`` and points to
+    ``stock_financial_key_indicator_ths``, which returns a long table
+    (``report_date`` / ``metric_name`` / ``value``); older releases return a
+    wide table with a ``净资产收益率`` column.  Both shapes are accepted here.
+    Unrecognised or unparsable frames return ``None`` so the caller keeps
+    "N/A" instead of inventing a number.
+    """
+    if fina is None or getattr(fina, "empty", True):
+        return None
+    columns = set(fina.columns)
+    if {"report_date", "metric_name", "value"} <= columns:
+        rows = fina[fina["metric_name"].astype(str) == _ROE_METRIC].copy()
+        if rows.empty:
+            return None
+        rows = rows.sort_values("report_date")
+        raw = rows.iloc[-1]["value"]
+    elif "净资产收益率" in columns:
+        rows = fina.dropna(subset=["净资产收益率"]).sort_values("报告期")
+        if rows.empty:
+            return None
+        raw = rows.iloc[-1]["净资产收益率"]
+    else:
+        return None
+    text = str(raw).strip().rstrip("%")
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _fetch_roe(ak, raw_code: str) -> float | None:
+    """Query ROE through the current akshare API, falling back to the old name.
+
+    The pinned runtime (akshare 1.20.81) only ships the renamed interface; the
+    getattr branch keeps older local environments (akshare < 1.20.41) working.
+    """
+    fetch = getattr(ak, "stock_financial_key_indicator_ths", None)
+    if fetch is not None:
+        return _latest_roe(fetch(symbol=raw_code, indicator="按年度"))
+    return _latest_roe(ak.stock_financial_abstract_ths(symbol=raw_code, indicator="按年度"))
+
 
 # ============================================
 # 基本面分析师
@@ -55,12 +102,9 @@ class FundamentalAnalyst(BaseAgent):
 
             # ROE 从财务指标获取
             try:
-                fina = ak.stock_financial_abstract_ths(symbol=raw_code, indicator="按年度")
-                if fina is not None and not fina.empty:
-                    roe_row = fina[fina["指标"].str.contains("ROE|净资产收益率", na=False)]
-                    if not roe_row.empty:
-                        val = roe_row.iloc[0, 1]  # 最新一期
-                        result["roe"] = f"{float(val):.1f}%"
+                roe = _fetch_roe(ak, raw_code)
+                if roe is not None:
+                    result["roe"] = f"{roe:.1f}%"
             except Exception as e:
                 logger.debug(f"{self.name}: {raw_code} ROE 获取失败(保留 N/A): {e}")
 
