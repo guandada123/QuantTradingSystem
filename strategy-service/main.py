@@ -142,8 +142,8 @@ http_request_duration_seconds = _histogram(
 from api.ws_strategy import ws_manager as strategy_ws_manager
 
 ws_manager = strategy_ws_manager  # 保持向后兼容
-strategy_ws_manager._on_count_change = (
-    lambda n: websocket_connections_active.labels(  # 设置连接数回调
+strategy_ws_manager._on_count_change = lambda n: (
+    websocket_connections_active.labels(  # 设置连接数回调
         service="strategy"
     ).set(n)
 )
@@ -427,7 +427,15 @@ app.add_middleware(ResponseSanitizerMiddleware)
 # 限流中间件
 from shared.rate_limiter import RateLimitMiddleware
 
-app.add_middleware(RateLimitMiddleware, max_requests=60, window_seconds=60)
+
+def _rate_limit_max_requests() -> int:
+    """令牌桶容量：生产默认 60 req/60s；ENV=test 时放宽，避免单进程 TestClient 请求打满桶（429）。"""
+    if os.environ.get("ENV", "").strip().lower() in ("test", "testing"):
+        return 100000
+    return 60
+
+
+app.add_middleware(RateLimitMiddleware, max_requests=_rate_limit_max_requests(), window_seconds=60)
 
 # HTTP 指标中间件
 import time
