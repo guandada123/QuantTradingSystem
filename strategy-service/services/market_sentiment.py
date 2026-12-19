@@ -115,6 +115,8 @@ def classify_sentiment(inputs: dict[str, Any] | None) -> dict[str, Any]:
             "rules": dict(RULE_THRESHOLDS),
         }
 
+    assert advance is not None and decline is not None  # noqa: S101 — 窄化类型
+    assert limit_up is not None and limit_down is not None and broken is not None  # noqa: S101
     breadth = advance / (advance + decline)
     broken_rate = broken / (limit_up + broken) if (limit_up + broken) > 0 else 0.0
     limit_net = limit_up - limit_down
