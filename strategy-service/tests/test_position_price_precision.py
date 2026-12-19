@@ -31,5 +31,9 @@ def test_precision_migration_and_sql_document_both_widen_columns() -> None:
     assert 'revision = "008_position_price_precision"' in alembic_text
     assert 'down_revision = "007_evidence_log"' in alembic_text
     assert "Numeric(10, 3)" in alembic_text
+    assert "DROP VIEW IF EXISTS public.v_positions_summary" in alembic_text
+    assert "v_positions_summary" in sql_text
+    assert "DROP VIEW IF EXISTS public.v_positions_summary" in sql_text
+    assert "CREATE OR REPLACE VIEW public.v_positions_summary" in sql_text
     assert "cost_price TYPE numeric(10,3)" in sql_text
     assert "current_price TYPE numeric(10,3)" in sql_text

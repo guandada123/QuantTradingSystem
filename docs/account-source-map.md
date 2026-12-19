@@ -18,7 +18,7 @@
 ## 3. 同步时点、精度与已知限制
 
 - **快照时差**：`REAL_001` 的 `accounts`/`positions` 是最近一个工作日 17:10 同步时的快照。如果 Claw 实盘文件在 17:10 之后被人工更新（例如晚间按最新券商 APP 截图确认持仓结构），数据库会保留旧快照直到下一个工作日 17:10，不会自动实时跟随。
-- **数值精度**：`positions.cost_price`、`positions.current_price` 为 `numeric(10,2)`，Claw 的三位小数成本/价格入库会四舍五入（如 85.476→85.48、0.802→0.80）；`market_value`、`profit_loss`、`profit_loss_ratio` 直接写入 Claw 字段值。
+- **数值精度**：`positions.cost_price`、`positions.current_price` 已扩展为 `numeric(10,3)`（迁移 `docs/migrations/2026-12-20_position_price_precision.sql`），可保留 Claw 的三位小数成本/价格（如 85.476、0.802）；`market_value`、`profit_loss`、`profit_loss_ratio` 直接写入 Claw 字段值。
 - **来源性质**：实盘源为「券商 APP 截图人工确认结构 + 行情刷新」，不是券商 API 实时回报；其权威性依据用户确认与截图。
 - **最大回撤**：`accounts.max_drawdown` 由 `sync_live_portfolio.py` 基于 `daily_snapshots` 中的账户 NAV 序列计算，只覆盖脚本上线后的快照，不代表完整历史最大回撤。
 - **多账户过滤**：服务接口默认使用 `REAL_001`；`SIM_001` 仅作模拟盘展示与影子信号输入。
