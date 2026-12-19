@@ -33,8 +33,8 @@
 | 模块 | 路径 | 说明 |
 |------|------|------|
 | API 路由 | `api/` | 14个路由模块, 25+ 端点 |
-| 数据服务 | `services/data_service.py` | 多数据源适配 (TDX/Tushare/AKShare) |
-| 回测引擎 | `services/backtest/` | V1 + V2 回测引擎 |
+| 数据服务 | `services/data_service/` | 多数据源适配 (TDX/Tushare/AKShare) |
+| 回测引擎 | `services/backtest_engine_v2/` | V2 回测引擎（V1 `services/backtest_service.py` 已废弃仅向后兼容） |
 | AI 分析 | `services/multi_agent.py` | DeepSeek 多智能体分析 |
 | Stock Insight | `api/stock_insight.py` | 多因子选股集成 |
 | 飞书告警 | `services/feishu_alert.py` | 信号推送/告警通知 |
