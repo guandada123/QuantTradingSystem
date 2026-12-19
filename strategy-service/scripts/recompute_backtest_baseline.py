@@ -298,10 +298,18 @@ def _extract_revision(rev: str, dest_dir: Path) -> str:
         check=True,
     )
     with tarfile.open(fileobj=io.BytesIO(proc.stdout)) as tar:
-        try:
-            tar.extractall(dest_dir, filter="data")
-        except TypeError:  # Python < 3.12 无 filter 参数
-            tar.extractall(dest_dir)  # noqa: S202
+        base = dest_dir.resolve()
+        for member in tar.getmembers():
+            if not member.isfile():
+                continue
+            target = (dest_dir / member.name).resolve()
+            # 防路径穿越（git archive 只会产 strategy-service/ 下常规文件）
+            if not str(target).startswith(str(base) + os.sep):
+                raise RuntimeError(f"git archive 含非法路径: {member.name}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            extracted = tar.extractfile(member)
+            if extracted is not None:
+                target.write_bytes(extracted.read())
     return sha_proc.stdout.strip()
 
 
