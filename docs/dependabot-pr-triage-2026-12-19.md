@@ -54,8 +54,8 @@
   strategy pin 145 → 143 条；`--check` 通过（186 包）；`pip install --dry-run -r strategy-service/requirements.pinned.txt` rc=0；
   本地 strategy 全量 **1768 passed / 3 skipped**。附带发现：akshare 1.20.81 使全量测试从 ~45s 加速到 ~20s，暴露 TestClient
   共用限流令牌桶 60/60 的 16 例 429 误伤 → 由 #193 在 `ENV=test` 放宽（生产 60/60 不变）。
-- 仍待协调升级：openai（3.36.0 → 3.x，注意 3.74 引入 httpx2/httpcore2 等闭包变化，需专项回归）；
-  pandas 3.1.1 / cachetools 8.0.0（大版本专项评估，#64/#75 保持 open）。
+- 已升级（后续 2）：**openai 3.36.0 → 3.74.1**（strategy；闭包新增 `httpx2-jsfetch 1.0`，`httpx2 2.18.1` / `httpcore2 2.18.1` / `truststore 0.10.5` 原已在 pin 中；openai 在源码中无 import、仅 pyproject 声明，升级不影响业务代码）。`--check` 通过（190 包；strategy 144 / execution 42 / ai-scheduler 34）；`pip install --dry-run -r strategy-service/requirements.pinned.txt` rc=0；本地 strategy 全量 **1768 passed / 3 skipped**。
+- 仍待协调升级：pandas 3.1.1 / cachetools 8.0.0（大版本专项评估，#64/#75 保持 open）。
 
 **升级步骤（Q8 单一真源）：** `uv lock --upgrade-package <pkg>`（根锁）→
 `python scripts/sync_requirements_lock.py` → 更新三份服务 pin（全闭包固定）→
