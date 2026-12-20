@@ -113,13 +113,18 @@ class FeishuAlertService:
         ts_code = order_info.get("ts_code", "")
         emoji = "📈" if direction == "BUY" else "📉"
         color_word = "买入" if direction == "BUY" else "卖出"
+        account_id = order_info.get("account_id")
+        # 模拟盘成交必须与实盘区分（SIM_001 → 标题带【模拟盘】，正文加账户行）
+        account_tag = "【模拟盘】" if account_id == "SIM_001" else ""
+        account_line = f"**账户**: 模拟盘（{account_id}）\n" if account_id == "SIM_001" else ""
 
         label = fmt_stock(ts_code)
-        title = f"{emoji} 订单成交：{color_word} {label}"
+        title = f"{emoji} {account_tag}订单成交：{color_word} {label}"
         elements: list[dict[str, Any]] = [
             {
                 "tag": "markdown",
                 "content": (
+                    f"{account_line}"
                     f"**股票**: {label}\n"
                     f"**方向**: {color_word}\n"
                     f"**成交价**: ¥{order_info.get('price', 0):.2f}\n"
@@ -148,9 +153,10 @@ class FeishuAlertService:
         """订单拒绝告警"""
         ts_code = order_info.get("ts_code", "")
         direction = order_info.get("direction", "")
+        account_tag = "【模拟盘】" if order_info.get("account_id") == "SIM_001" else ""
 
         label = fmt_stock(ts_code)
-        title = f"⚠ 订单被拒绝：{direction} {label}"
+        title = f"⚠ {account_tag}订单被拒绝：{direction} {label}"
         elements = [
             {
                 "tag": "markdown",

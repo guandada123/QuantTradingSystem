@@ -36,6 +36,7 @@
 - `signal_log`（信号账本，19 列）不包含 `account_id` 或 `portfolio_snapshot_id`；`signal_outcomes`（信号结果）同样不含账户字段。3-1a/3-1b 是**账户无关的影子账本**。
 - `services/execution_gate.py` 默认 `mode="shadow_only"`，允许模式为 `shadow_only`/`paper`，返回的 `trading_allowed` 恒为 `False`；3-2 只做影子/纸面评估。
 - 在未完成显式设计变更（新增账户/快照标识字段、对账测试与数据源确认）前，不将信号账本或执行闸门绑定到 `REAL_001`，也不从信号报告反推账户状态。**2026-12-20 决定：维持账户无关影子账本与 `shadow_only` 闸门，不绑定实盘账户；** 如未来要绑定，需另开 PR 完成上述设计变更。
+- **2026-12-20 用户授权「模拟盘成交」**：新增 `strategy-service/services/paper_trader.py`——live_pipeline 在报告与账本之后，对 `executable` 的 BUY/SELL 信号向 **SIM_001** 提交模拟盘限价单（经 execution-service `POST /api/v1/orders/submit` 数据库模拟成交，不调用 MiniQMT，不读写 Claw 实盘账本）。`PAPER_TRADE_ENABLED` 控制（代码默认 false，compose 默认 true）；账户常量固定 `SIM_001` 不可配置，`REAL_001` 一律拒绝；SIM_001 成交/拒绝告警标题带【模拟盘】。3-2 执行闸门仍只做影子评估（`trading_allowed` 恒 False），本次不改动其边界。详见 `docs/paper-trading.md`。
 
 ## 6. 只读核对命令
 
