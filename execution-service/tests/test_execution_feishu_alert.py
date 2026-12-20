@@ -809,3 +809,71 @@ class TestSendLifecycleNotice:
         card = mock_client.post.call_args.kwargs["json"]
         assert "系统异常" in card["card"]["header"]["title"]["content"]
         assert card["card"]["header"]["template"] == "red"
+
+
+# ============================================================
+# 模拟盘告警标注（SIM_001 → 【模拟盘】，与实盘区分）
+# ============================================================
+
+
+class TestPaperAccountAlertLabel:
+    """SIM_001 的成交/拒绝告警必须带【模拟盘】标识，实盘账户不带。"""
+
+    @pytest.mark.asyncio
+    async def test_sim_account_filled_title_tagged(self, alert_service, mock_httpx):
+        _, mock_client, _ = mock_httpx
+        ok = await alert_service.send_order_filled(
+            {
+                "direction": "BUY",
+                "ts_code": "002338.SZ",
+                "price": 20.0,
+                "quantity": 300,
+                "amount": 6000.0,
+                "commission": 5.0,
+                "tax": 0.0,
+                "order_id": "ORD_SIM_1",
+                "account_id": "SIM_001",
+            }
+        )
+        assert ok is True
+        card = mock_client.post.call_args.kwargs["json"]
+        title = card["card"]["header"]["title"]["content"]
+        assert "【模拟盘】" in title
+        assert "模拟盘（SIM_001）" in str(card["card"]["elements"])
+
+    @pytest.mark.asyncio
+    async def test_sim_account_rejected_title_tagged(self, alert_service, mock_httpx):
+        _, mock_client, _ = mock_httpx
+        ok = await alert_service.send_order_rejected(
+            {
+                "ts_code": "002338.SZ",
+                "direction": "BUY",
+                "quantity": 300,
+                "price": 20.0,
+                "order_id": "ORD_SIM_2",
+                "account_id": "SIM_001",
+            },
+            "非交易时间",
+        )
+        assert ok is True
+        title = mock_client.post.call_args.kwargs["json"]["card"]["header"]["title"]["content"]
+        assert "【模拟盘】" in title
+
+    @pytest.mark.asyncio
+    async def test_real_account_has_no_sim_tag(self, alert_service, mock_httpx):
+        _, mock_client, _ = mock_httpx
+        await alert_service.send_order_filled(
+            {
+                "direction": "BUY",
+                "ts_code": "600519.SH",
+                "price": 1800.0,
+                "quantity": 100,
+                "amount": 180000.0,
+                "commission": 54.0,
+                "tax": 0.0,
+                "order_id": "ORD_R_1",
+                "account_id": "REAL_001",
+            }
+        )
+        title = mock_client.post.call_args.kwargs["json"]["card"]["header"]["title"]["content"]
+        assert "模拟盘" not in title

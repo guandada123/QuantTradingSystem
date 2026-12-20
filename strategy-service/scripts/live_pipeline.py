@@ -756,12 +756,14 @@ def main() -> int:
     # 3. 获取历史数据 → 生成信号
     logger.info("生成策略信号...")
     signals = {}
+    histories: dict[str, list[dict]] = {}
     for s in stocks:
         ts = s["ts_code"]
         history = fetch_history(ts)
         if not history:
             logger.debug("  %s: 无历史数据", ts)
             continue
+        histories[ts] = history
         sig = compute_signals(ts, history, quotes.get(ts, {}))
         sig["realtime"] = quotes.get(ts, {})
         signals[ts] = sig
@@ -833,6 +835,35 @@ def main() -> int:
             logger.warning("证据账本写入未完成: %s", evidence.get("error", "unknown"))
     except Exception as exc:  # noqa: BLE001
         logger.warning("证据账本写入异常（不影响报告输出）: %s", type(exc).__name__)
+
+    # 5d. 模拟盘纸面成交（2026-12-20 用户授权）：仅 SIM_001、默认关闭；
+    # PAPER_TRADE_ENABLED=true 时按报告 executable 信号经 execution-service 模拟成交。
+    # 失败只告警，不改变报告文件、共享目录同步与退出码契约。
+    try:
+        from services.paper_trader import is_paper_trading_enabled, run_paper_trading
+
+        if is_paper_trading_enabled():
+            paper = run_paper_trading(
+                report,
+                histories=histories,
+                engine=get_engine(),
+                output_dir=output_path.parent,
+            )
+            counts = paper.get("counts", {})
+            logger.info(
+                "模拟盘成交: status=%s planned=%s filled=%s rejected=%s skipped=%s file=%s",
+                paper.get("status"),
+                counts.get("planned", 0),
+                counts.get("filled", 0),
+                counts.get("rejected", 0),
+                counts.get("skipped", 0),
+                paper.get("summary_path", ""),
+            )
+        else:
+            logger.info("模拟盘成交: 未启用（PAPER_TRADE_ENABLED 为 false/未设置）")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("模拟盘成交执行异常（不影响报告输出）: %s", type(exc).__name__)
+
     logger.info(
         "摘要: %d BUY / %d SELL / %d HOLD（有效 %d / 无数据 %d / 共 %d）",
         summary["buy_signals"],

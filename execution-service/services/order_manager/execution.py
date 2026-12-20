@@ -42,6 +42,7 @@ class _ExecutionMixin(_OrderManagerContract):
                         "quantity": quantity,
                         "price": price,
                         "order_id": order_id,
+                        "account_id": self.account_id,
                     },
                     reason,
                 )
@@ -224,6 +225,7 @@ class _ExecutionMixin(_OrderManagerContract):
                         "amount": trade_amount,
                         "commission": commission,
                         "tax": tax_amount,
+                        "account_id": self.account_id,
                     }
                 )
             )
