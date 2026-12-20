@@ -469,6 +469,29 @@ class TestFundamentalAnalyst:
                 }
             ),
             pd.DataFrame({"报告期": ["2025"], "总资产": ["1"]}),
+            # float("nan")/float("inf") parse fine — they must not become "nan%".
+            pd.DataFrame(
+                {
+                    "report_date": ["2025-12-31"],
+                    "metric_name": ["index_weighted_avg_roe"],
+                    "value": [float("nan")],
+                }
+            ),
+            pd.DataFrame(
+                {
+                    "report_date": ["2025-12-31"],
+                    "metric_name": ["index_weighted_avg_roe"],
+                    "value": [float("inf")],
+                }
+            ),
+            # Every report_date null: nothing to pick, must stay N/A.
+            pd.DataFrame(
+                {
+                    "report_date": [None],
+                    "metric_name": ["index_weighted_avg_roe"],
+                    "value": ["9.99"],
+                }
+            ),
         ],
     )
     def test_roe_missing_or_unparsable_keeps_na(self, frame):
@@ -481,6 +504,48 @@ class TestFundamentalAnalyst:
             result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
 
         assert result["roe"] == "N/A"
+
+    def test_roe_ignores_null_report_date_row(self):
+        """空报告期行不得被当成最新一期（sort 默认把 NaN 排最后）"""
+        frame = pd.DataFrame(
+            {
+                "report_date": ["2025-12-31", None],
+                "metric_name": ["index_weighted_avg_roe", "index_weighted_avg_roe"],
+                "value": ["5.5600", "9.9900"],
+            }
+        )
+        mock_ak = types.ModuleType("akshare")
+        mock_ak.stock_financial_key_indicator_ths = MagicMock(return_value=frame)
+        mock_ak.stock_individual_info_em = MagicMock(side_effect=RuntimeError("skip PE/PB"))
+
+        with patch.dict(sys.modules, {"akshare": mock_ak}):
+            result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
+
+        assert result["roe"] == "5.6%"
+
+    def test_roe_duplicate_period_picks_last_row(self):
+        """同一报告期重复时结果必须可复现（稳定排序取输入顺序最后一行）"""
+        frame = pd.DataFrame(
+            {
+                "report_date": ["2025-12-31", "2025-12-31"],
+                "metric_name": ["index_weighted_avg_roe", "index_weighted_avg_roe"],
+                "value": ["5.5600", "7.7700"],
+            }
+        )
+        mock_ak = types.ModuleType("akshare")
+        mock_ak.stock_financial_key_indicator_ths = MagicMock(return_value=frame)
+        mock_ak.stock_individual_info_em = MagicMock(side_effect=RuntimeError("skip PE/PB"))
+
+        with patch.dict(sys.modules, {"akshare": mock_ak}):
+            result = FundamentalAnalyst()._fetch_fundamental_data("600584.SH")
+
+        assert result["roe"] == "7.8%"
+
+    def test_roe_wide_table_without_period_column_returns_none(self):
+        """宽表缺「报告期」列时返回 None，不抛 KeyError"""
+        from services.multi_agent.agents.analysts import _latest_roe
+
+        assert _latest_roe(pd.DataFrame({"净资产收益率": ["5.56%"]})) is None
 
 
 class TestTechnicalAnalyst:

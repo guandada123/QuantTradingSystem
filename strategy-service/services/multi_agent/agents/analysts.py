@@ -5,6 +5,7 @@ MoneyFlowAnalyst / SentimentAnalyst。导入路径仍为 services.multi_agent.ag
 """
 
 import logging
+import math
 from datetime import datetime
 from typing import Any
 
@@ -31,23 +32,37 @@ def _latest_roe(fina) -> float | None:
         return None
     columns = set(fina.columns)
     if {"report_date", "metric_name", "value"} <= columns:
-        rows = fina[fina["metric_name"].astype(str) == _ROE_METRIC].copy()
+        rows = fina[fina["metric_name"].astype(str) == _ROE_METRIC]
+        # A null report_date would sort last and win the "latest" slot.
+        rows = rows.dropna(subset=["report_date"])
         if rows.empty:
             return None
-        rows = rows.sort_values("report_date")
+        # Stable sort keeps duplicate periods in input order, so the pick is
+        # reproducible instead of depending on the sort algorithm.
+        rows = rows.sort_values("report_date", kind="stable")
+        if rows["report_date"].duplicated().any():
+            logger.warning("ROE 指标存在重复报告期，取排序后最后一行")
+        if "report_name" in columns and not str(rows.iloc[-1]["report_name"]).endswith("年报"):
+            logger.warning("ROE 指标最新行非年报：%s", rows.iloc[-1]["report_name"])
         raw = rows.iloc[-1]["value"]
-    elif "净资产收益率" in columns:
-        rows = fina.dropna(subset=["净资产收益率"]).sort_values("报告期")
+    elif "净资产收益率" in columns and "报告期" in columns:
+        rows = fina.dropna(subset=["净资产收益率", "报告期"]).sort_values("报告期", kind="stable")
         if rows.empty:
             return None
         raw = rows.iloc[-1]["净资产收益率"]
     else:
+        logger.warning("ROE 指标表结构不识别，列=%s", sorted(columns))
         return None
     text = str(raw).strip().rstrip("%")
     try:
-        return float(text)
-    except ValueError:
+        value = float(text)
+    except (TypeError, ValueError):
         return None
+    # float("nan")/float("inf") parse fine; without this guard the caller
+    # would render "nan%" and defeat the abstain-when-no-data check.
+    if math.isnan(value) or math.isinf(value):
+        return None
+    return value
 
 
 def _fetch_roe(ak, raw_code: str) -> float | None:
