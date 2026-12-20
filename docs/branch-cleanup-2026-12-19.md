@@ -78,3 +78,12 @@
 
 | 分支 | tip sha | 最后提交日 | 与 main 关系 | 提交数 | 末次提交主题 |
 | `fix/wf-window-param-validation` | `97cced5` | 2026-12-17 | unmerged_commits | 2 | docs: add .learnings for wf window param guard |
+
+## 5. 本地分支清理（2026-12-20，授权复核）
+
+- 清理前本地共 **78** 个分支：`main` + 65 个已合并到 main（祖先，含 2 个本地 `dependabot/*` 历史分支与 `refactor/*`/`audit/*`/`chore/*`/`data/*`/`release/*` 等）+ 12 个非祖先（11 个 patch-id 已吸收，1 个 `fix/wf-window-param-validation` 已核对由 #149 `57977c6` squash 覆盖，见 §2/§4.3）。
+- 删除前核对：12/12 非祖先分支的备份引用 `refs/backup/2026-12-19/<branch>` 与分支 tip sha 一致（`BACKUP_OK`）；65 个已合并分支提交均在 main 历史内（无需另备份）。
+- 执行：`git branch -d`（已合并 65 个，不含 main）+ `git branch -D`（非祖先 12 个）→ 本地仅剩 `main`（78 → 1）。
+- 清理后验证：`git branch` 仅 `main`；`git for-each-ref refs/backup --format='%(refname)' | wc -l` = **40**（37 fix + 2 stash + 1 worktree 备份引用完好）；`HEAD = 80a47ba`（未变，工作树干净）。
+- 远端补清：6-1 之后外部合入并残留的 2 个远端 `fix/*` 分支（`fix/analyst-roe-akshare-1219` → `6ccd037`、`fix/roe-nan-and-shape-guards-20261220` → `4d99eaf`，均已在 main 历史内）已删除；`git ls-remote --heads origin 'refs/heads/fix/*'` = 0。
+- 未动：远端 `dependabot/*` 6 个分支（Dependabot 管理，6-2 范围）。
