@@ -40,8 +40,9 @@ strategy = [
     "tushare>=1.4.0,<2.0",
     "requests>=2.31.0",
     # 技术指标
+    # 2026-12-20：移除 pandas-ta（业务代码零引用）—— 其最新版 0.4.71b0 硬钉 numba==0.61.2，
+    #   与 vectorbt 1.2.2 的 numba>=0.66 冲突，是锁死 pandas 2.x / technical 1.7.0 的唯一根因。
     "TA-Lib>=0.6.0",
-    "pandas-ta>=0.3.14b",
     "technical>=1.4.0",
     # 量化回测
     "backtrader>=1.9.78.123",

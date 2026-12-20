@@ -13,42 +13,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc g++ make curl \
     && rm -rf /var/lib/apt/lists/*
 
-# ═══════════════════════════════════════════════════════
-# TA-Lib C library — 架构自动检测（同时支持 amd64 / arm64 / i386）
-# ═══════════════════════════════════════════════════════
-RUN ARCH=$(dpkg --print-architecture) && \
-    case "$ARCH" in \
-        amd64)  URL="https://github.com/TA-Lib/ta-lib/releases/download/v0.6.4/ta-lib_0.6.4_amd64.deb" ;; \
-        arm64)  URL="https://github.com/TA-Lib/ta-lib/releases/download/v0.6.4/ta-lib_0.6.4_arm64.deb" ;; \
-        i386)   URL="https://github.com/TA-Lib/ta-lib/releases/download/v0.6.4/ta-lib_0.6.4_i386.deb" ;; \
-        *)      echo "Unsupported architecture: $ARCH" && exit 1 ;; \
-    esac && \
-    echo "Detected arch: $ARCH, downloading TA-Lib from: $URL" && \
-    curl -fsSL "$URL" -o /tmp/ta-lib.deb && \
-    dpkg -i /tmp/ta-lib.deb && \
-    rm -f /tmp/ta-lib.deb && \
-    ldconfig
-
-# 提取 TA-Lib 共享库（创建下划线 symlink 兼容链接器）
-RUN mkdir -p /ta-lib-output && \
-    for f in /usr/lib/libta-lib*; do \
-        if [ -e "$f" ]; then \
-            base=$(basename "$f" | sed 's/libta-lib/libta_lib/'); \
-            ln -sf "$f" "/usr/lib/$base"; \
-            cp -P "/usr/lib/$base" /ta-lib-output/; \
-        fi; \
-    done && \
-    ldconfig && \
-    echo "=== TA-Lib libs ===" && ls -la /ta-lib-output/
+# 2026-12-20：移除 TA-Lib 系统 C 库安装与 `ta-lib==0.4.28` 源码编译段。
+#   ta-lib 0.8.4（PyPI）提供 manylinux 预编译 wheel（扩展自带 TA-Lib C 库，
+#   实测无 libta_lib.so 运行时依赖），随 requirements.pinned.txt 直接安装即可。
+#   旧段固定 `numpy==1.26.2` + 源码编译 ta-lib 0.4.28，无法与 pandas 3 / numpy 2.5 共存。
 
 # 安装 Python 依赖到虚拟环境（便于整体拷贝）
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-
-# ta-lib Python 包需 numpy 1.x
-RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple 'numpy==1.26.2' \
-    && pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple setuptools wheel \
-    && CFLAGS="-Wno-error=incompatible-pointer-types" pip install --no-cache-dir --no-build-isolation -i https://pypi.tuna.tsinghua.edu.cn/simple 'ta-lib==0.4.28'
 
 # 安装业务依赖 —— **版本锁定**（2026-10-11 加）
 #   🔴 原来是 `pip install fastapi uvicorn …`（**不带版本**）→ 每次重建都拉最新版。
@@ -72,10 +44,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     curl \
     && rm -rf /var/lib/apt/lists/*
-
-# 从 builder 拷贝 TA-Lib 共享库（自动适配架构）
-COPY --from=builder /ta-lib-output/* /usr/lib/
-RUN ldconfig
 
 # 从 builder 拷贝完整的 Python 虚拟环境
 COPY --from=builder /opt/venv /opt/venv

@@ -95,7 +95,7 @@
 | 回测引擎 | `services/backtest_engine_v2.py` | V2 增强引擎，支持 5 种策略 |
 | AI 分析 | `services/multi_agent/` | 5 个 Agent 辩论式分析（技术/基本面/情绪/风险/综合） |
 | Stock Insight | `services/stock_insight_engine/` | 多因子选股引擎（6 个子模块） |
-| 指标计算 | `services/indicators.py` | TA-Lib + pandas_ta 技术指标 |
+| 指标计算 | `services/indicators.py` | TA-Lib + technical 技术指标 |
 | 调度器 | `services/scheduler/` | APScheduler 定时任务 |
 | 数据访问 | `repositories/` | 7 个 Repository（Repository 模式） |
 
@@ -1038,7 +1038,7 @@ QuantTradingSystem/
 | **消息队列** | RabbitMQ | 3-management-alpine |
 | **ORM** | SQLAlchemy (async) | ≥2.0.36 |
 | **数据科学** | pandas / numpy / scikit-learn | latest |
-| **技术指标** | TA-Lib / pandas_ta | ≥0.6.0 |
+| **技术指标** | TA-Lib / technical | ≥0.6.0 |
 | **回测框架** | backtrader / vectorbt | ≥1.9.78 / ≥0.28.0 |
 | **AI 模型** | OpenAI / Anthropic / DashScope SDK | multiple |
 | **前端框架** | Vue 3 (CDN) | 3 |
