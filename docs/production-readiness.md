@@ -1,6 +1,10 @@
 # QuantTradingSystem 生产就绪检查清单
 
 > 最后更新: 2026-06-10 | P3 阶段完成
+>
+> ⚠️ **历史文档（2026-06-10 快照）**：下文的测试数（116+）、CI 工作流清单与服务拓扑为当时口径，已过时；
+> 当前测试/发布基线见 `README.md` 与 `docs/releases/2026-12-19-rel-0.3.1.md`。
+> 2026-12-20 已对文末「待完成（P4 及以后）」逐项复核，见文末《2026-12-20 复核》。
 
 ## ✅ 基础设施 (13/13 容器运行)
 
@@ -110,3 +114,36 @@
 - [ ] Redis Sentinel/Cluster
 - [ ] 跨区域备份
 - [ ] 灾难恢复演练
+
+---
+
+## 🔎 2026-12-20 复核（P4 待办逐项）
+
+> 复核依据：当前本机 compose 运行态、`docs/releases/2026-12-19-rel-0.3.1.md`、`docs/account-source-map.md`、
+> `docs/indicator-caliber-decisions.md`、`shared/trading_calendar.py`、helm 渲染契约。
+> 结论：以下 12 项均属 **P4 外部条件待办**，不在 44 项实施计划范围内，本机无执行条件
+> （需同花顺 QMT 物理终端 / 实际 K8s 集群 / 灾备基础设施），本次维持「未开始」，不阻塞当前运行。
+
+### 实盘对接
+| 项目 | 状态 | 依据 / 阻塞 |
+|---|---|---|
+| MiniQMT 接口联调（需物理连接同花顺） | 未开始 | 需要同花顺 QMT 终端与券商侧物理连接；当前 execution-service 为数据库模拟成交路径（不调用 MiniQMTConnector），本机无此环境 |
+| 实盘账户对接测试 | 未开始（按决定不绑实盘） | 3-1/3-2 保持账户无关影子账本（shadow_only、trading_allowed 恒 False）；实盘账本只读约束（`docs/account-source-map.md` §5） |
+| 交易所时段限制验证 | 部分完成 | `shared/trading_calendar.py` 已提供交易日/时段模型（4-6）；`ALLOW_OFF_HOURS_TRADING=false` 已在 compose / k8s / helm 对齐（2-6）；真实券商时段拒单验证依赖 MiniQMT 联调 |
+
+### 安全增强
+| 项目 | 状态 | 依据 / 阻塞 |
+|---|---|---|
+| Kubernetes Secrets 加密（Sealed Secrets / External Secrets） | 未开始 | 渲染层已挂 `quant-secrets` + `quant-config`（`JWT_SECRET_KEY` / `API_KEYS` / `STRATEGY_SERVICE_API_KEY`，1-3/1-4）；集群侧加密方案未部署 |
+| PodSecurityStandards `restricted` 基线 | 未开始 | 需集群准入配置 |
+| OPA/Gatekeeper 策略准入 | 未开始 | 需集群准入配置 |
+| 镜像签名验证（Cosign） | 未开始 | 需镜像签名基础设施 |
+| 审计日志收集 | 未开始 | 需集群侧集中日志采集 |
+
+### 灾备
+| 项目 | 状态 | 依据 / 阻塞 |
+|---|---|---|
+| PostgreSQL 主从复制 | 未开始 | 本机 compose 为单实例；已有手动 `pg_dump` 备份（迁移前备份在 `.quant-desk/artifacts` 与 `docs/migrations/`） |
+| Redis Sentinel/Cluster | 未开始 | 本机 compose 为单实例 |
+| 跨区域备份 | 未开始 | 仅本机/工作区备份 |
+| 灾难恢复演练 | 未开始 | 需演练窗口与独立环境 |
