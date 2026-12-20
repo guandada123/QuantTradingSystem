@@ -83,5 +83,6 @@ ai-scheduler / shared / contracts）→（如需）重建镜像并容器实测 �
   strategy 1782 passed / 3 skipped、execution 656 passed、ai-scheduler 275 passed。
 - **#207 technical 1.7.0 → 1.8.0**：关闭（阻塞：technical 1.8.0 依赖 pandas>=3.0，与 vectorbt pandas<3 冲突）；当前保持 1.7.0。
 - **#210 pandas 2.3.3 → 3.1.2**：关闭（与 #64 同因：vectorbt==1.0.0 要求 pandas>=2.0,<3.0，无 pandas 3.x 可行解）。
-- **#208 pamqp 5.0.0 → 6.0.0**：大版本，aiormq 6.9.4 / aio-pika 9.6.2 兼容性未验证（无 RabbitMQ 集成测试覆盖），保持暂缓。
-- **#206/#209**：本轮协调升级完成后关闭。
+- **#64 pandas 2.3.3 → 3.1.1**：已由外部自动化于 2026-12-20 关闭（状态 CLOSED，未合并）；pandas 3.x 仍受 `vectorbt==1.0.0` 的 `pandas<3.0` 阻塞。
+- **#208 pamqp 5.0.0 → 6.0.0**：单包升级会与 execution pin 的 `aiormq==7.2.5`（`Requires-Dist: pamqp>=5,<6`）冲突；改为协调升级整栈：**aio-pika 10.2.2 → 10.2.7、aiormq 7.2.5 → 7.2.6（要求 `pamqp>=6,<7`）、pamqp 5.0.0 → 6.0.0**，同步根 `uv.lock`（原 9.6.2/6.9.4/3.3.0）与 `requirements.lock`；`sync_requirements_lock.py --check` 通过；本地 execution venv 升级后 656 passed，并完成 `import aio_pika` 与 pamqp 帧编解码烟测；合并后关闭 #208。
+- **#206/#209**：已随依赖升级合并关闭。
