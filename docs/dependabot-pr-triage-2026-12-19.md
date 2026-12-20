@@ -86,3 +86,16 @@ ai-scheduler / shared / contracts）→（如需）重建镜像并容器实测 �
 - **#64 pandas 2.3.3 → 3.1.1**：已由外部自动化于 2026-12-20 关闭（状态 CLOSED，未合并）；pandas 3.x 仍受 `vectorbt==1.0.0` 的 `pandas<3.0` 阻塞。
 - **#208 pamqp 5.0.0 → 6.0.0**：单包升级会与 execution pin 的 `aiormq==7.2.5`（`Requires-Dist: pamqp>=5,<6`）冲突；改为协调升级整栈：**aio-pika 10.2.2 → 10.2.7、aiormq 7.2.5 → 7.2.6（要求 `pamqp>=6,<7`）、pamqp 5.0.0 → 6.0.0**，同步根 `uv.lock`（原 9.6.2/6.9.4/3.3.0）与 `requirements.lock`；`sync_requirements_lock.py --check` 通过；本地 execution venv 升级后 656 passed，并完成 `import aio_pika` 与 pamqp 帧编解码烟测；合并后关闭 #208。
 - **#206/#209**：已随依赖升级合并关闭。
+
+### 2026-12-20 后续（pandas 3 / technical 1.8 解锁：移除 pandas-ta；更正上文第 81/84–86 行结论）
+
+- **根因更正**：上游 vectorbt 已在 1.2.x 支持 pandas 3（1.2.0 2026-10-19、1.2.2 2026-11-28，要求 `pandas>=3.0.3,<4.0` / `numba>=0.66` / `numpy>=2.4.6`，并提供 `pandas-ta-classic` extra）。
+  真正的剩余阻塞是 **`pandas-ta==0.4.71b0`**（最新版，2025-09-14 后未更新）硬钉 `numba==0.61.2`，与 vectorbt 1.2.2 的 `numba>=0.66` 冲突。
+- **事实核查**：`git grep` 业务代码（`*.py`）中 `vectorbt` / `pandas-ta` / `technical` / `TA-Lib` / `backtrader` / `quantstats` **全部零引用**（仅 `pyproject.toml` 声明与镜像清单安装）；本地开发 venv（pandas 3.0.3，未装 vectorbt/pandas-ta/numba/ta-lib）全量测试通过。
+- **处置**：`pyproject.toml` strategy extra 删除 `pandas-ta>=0.3.14b`；`uv lock --upgrade-package pandas --upgrade-package numpy --upgrade-package vectorbt --upgrade-package numba --upgrade-package technical --upgrade-package ta-lib --upgrade-package akshare --upgrade-package quantstats`：
+  - **pandas 2.3.3 → 3.1.2**、**numpy 2.2.6 → 2.5.5**、**numba 0.61.2 → 0.68.1**（llvmlite 0.44.0 → 0.50.0）、**vectorbt 1.0.0 → 1.2.2**、**technical 1.7.0 → 1.8.0**、**ta-lib 0.6.8 → 0.8.4**、**quantstats 0.0.81 → 0.0.86**、**akshare 1.20.81 → 1.20.82**；
+  - 闭包新增：`ta-lib 0.8.4`、`fastjsonschema 2.22.3`、`jsonschema 4.26.0`、`jsonschema-specifications 2025.9.1`、`jupyter-core 5.9.1`、`nbformat 5.11.1`、`referencing 0.37.0`、`rpds-py 2026.9.1`、`httptools 0.9.0`、`uvloop 0.24.0`、`watchfiles 1.3.0`（后三者补锁 uvicorn[standard] 传递依赖，版本与 execution/ai-scheduler pin 对齐）；移除 `pandas-ta 0.4.71b0`。
+  - **Dockerfile**：删除 TA-Lib 系统 C 库（0.6.4 deb）安装段、共享库提取段与 `ta-lib==0.4.28` 源码编译段（含 `numpy==1.26.2` 预装）；ta-lib 0.8.4 为 manylinux 预编译 wheel，自带 TA-Lib C 库（实测无 `libta_lib.so` 动态依赖）。
+  - **镜像实测**：重建 `quanttradingsystem-strategy-service:latest` 成功（`pip check`: No broken requirements found）；镜像 `pip freeze` 154 包与 `requirements.pinned.txt` **逐项一致**；容器内 `pandas 3.1.2 / numpy 2.5.5 / numba 0.68.1 / llvmlite 0.50.0 / vectorbt 1.2.2 / technical 1.8.0 / ta-lib 0.8.4 / quantstats 0.0.86 / akshare 1.20.82`，`import talib/technical/vectorbt` 均成功（talib RSI 计算正常）。
+  - **校验**：`sync_requirements_lock.py --check` 通过（194 包；strategy 154 / execution 42 / ai-scheduler 34）；`pip install --dry-run -r strategy-service/requirements.pinned.txt` rc=0；本地 venv 升级到 pandas 3.1.2 / numpy 2.5.5 后 strategy **1788 passed / 3 skipped**；execution 656 passed；ai-scheduler 275 passed；`mypy strategy-service/` 0 issues（189 files）；`ruff check .` / `ruff format --check .` 通过。
+  - **#207（technical 1.8.0）/ #210 / #64（pandas 3.x）**：解锁条件已满足，随本 PR 落地生效（不再「继续观察上游」）。
