@@ -74,3 +74,14 @@ ai-scheduler / shared / contracts）→（如需）重建镜像并容器实测 �
 
 - `gh pr list --state open` 仅剩 #64、#75（dependabot）+ 本轮 5-6/6-1/6-3 PR；
   其余 6 个 dependabot PR 已按上表处置。
+
+### 2026-12-20 后续（新开 #206–#210 处置）
+
+- **已协调升级**：**uvloop 0.23.0 → 0.24.0**（execution / ai-scheduler pin；根 uv.lock 0.22.1 → 0.24.0）、**certifi 2026.10.23 → 2026.11.20**（三服务 pin 与根锁同步）。
+  另将根 uv.lock 的 **technical 1.6.0 → 1.7.0**（与 strategy pin 对齐）；`technical 1.8.0` 要求 `pandas>=3.0`，与 `vectorbt==1.0.0` 的 `pandas<3.0` 冲突，无法升级。
+  `sync_requirements_lock.py --check` 通过（190 包；strategy 144 / execution 42 / ai-scheduler 34）；三个本地 venv 升级后测试：
+  strategy 1782 passed / 3 skipped、execution 656 passed、ai-scheduler 275 passed。
+- **#207 technical 1.7.0 → 1.8.0**：关闭（阻塞：technical 1.8.0 依赖 pandas>=3.0，与 vectorbt pandas<3 冲突）；当前保持 1.7.0。
+- **#210 pandas 2.3.3 → 3.1.2**：关闭（与 #64 同因：vectorbt==1.0.0 要求 pandas>=2.0,<3.0，无 pandas 3.x 可行解）。
+- **#208 pamqp 5.0.0 → 6.0.0**：大版本，aiormq 6.9.4 / aio-pika 9.6.2 兼容性未验证（无 RabbitMQ 集成测试覆盖），保持暂缓。
+- **#206/#209**：本轮协调升级完成后关闭。
