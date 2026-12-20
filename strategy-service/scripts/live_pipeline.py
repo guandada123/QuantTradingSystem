@@ -756,14 +756,12 @@ def main() -> int:
     # 3. 获取历史数据 → 生成信号
     logger.info("生成策略信号...")
     signals = {}
-    histories: dict[str, list[dict]] = {}
     for s in stocks:
         ts = s["ts_code"]
         history = fetch_history(ts)
         if not history:
             logger.debug("  %s: 无历史数据", ts)
             continue
-        histories[ts] = history
         sig = compute_signals(ts, history, quotes.get(ts, {}))
         sig["realtime"] = quotes.get(ts, {})
         signals[ts] = sig
@@ -836,16 +834,16 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001
         logger.warning("证据账本写入异常（不影响报告输出）: %s", type(exc).__name__)
 
-    # 5d. 模拟盘纸面成交（2026-12-20 用户授权）：仅 SIM_001、默认关闭；
-    # PAPER_TRADE_ENABLED=true 时按报告 executable 信号经 execution-service 模拟成交。
-    # 失败只告警，不改变报告文件、共享目录同步与退出码契约。
+    # 5d. 模拟盘纸面成交（2026-12-20 授权；2026-12-21 用户「模拟盘给最高授权操作不做限制」）：
+    # 仅 SIM_001、默认关闭；PAPER_TRADE_ENABLED=true 时按报告信号（有正价格即可）经
+    # execution-service 模拟成交（不限仓位/只数/情绪/生命周期）。失败只告警，不改变报告文件、
+    # 共享目录同步与退出码契约。
     try:
         from services.paper_trader import is_paper_trading_enabled, run_paper_trading
 
         if is_paper_trading_enabled():
             paper = run_paper_trading(
                 report,
-                histories=histories,
                 engine=get_engine(),
                 output_dir=output_path.parent,
             )
