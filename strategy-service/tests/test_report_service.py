@@ -515,7 +515,7 @@ class TestLiquidityBaseDate:
         def dispatch(sql_text, resp):
             if "HAVING COUNT(*) >= 1000" in sql_text:
                 resp.fetchone.return_value = ("2026-09-01",)
-            elif "amount >= 300000000" in sql_text:
+            elif "amount >= 300000\n" in sql_text:
                 resp.fetchall.return_value = [("000001.SZ",), ("600519.SH",)]
 
         cm, executed = self._mock_db(dispatch)
@@ -527,6 +527,7 @@ class TestLiquidityBaseDate:
 
         assert codes == ["000001.SZ", "600519.SH"]
         assert any("HAVING COUNT(*) >= 1000" in s for s in executed)
+        assert any("amount >= 300000\n" in s for s in executed)  # 3 亿元 = 300000 千元
         assert not any("MAX(trade_date)" in s for s in executed)
 
     def test_falls_back_to_max_when_no_complete_day(self):
@@ -538,7 +539,7 @@ class TestLiquidityBaseDate:
                 resp.fetchone.return_value = None
             elif "MAX(trade_date)" in sql_text:
                 resp.fetchone.return_value = ("2026-09-02",)
-            elif "amount >= 300000000" in sql_text:
+            elif "amount >= 300000\n" in sql_text:
                 resp.fetchall.return_value = [("000001.SZ",)]
 
         cm, executed = self._mock_db(dispatch)

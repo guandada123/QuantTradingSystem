@@ -4,13 +4,14 @@
 > 权威内容是 `.learnings/*.md` 正文；本文件只是**派生视图**。
 > ⚠️ 手工维护的 `LEARNINGS.md` 里的**浓缩条目不在本表内**（它已停更，见其抬头说明）。
 > 🔴 标题里的 `→R<n>` 是**升级当日**的 MEMORY.md 规则序号，规则层此后多次增删（含 2026-10-26 同族合并 103→91 条），编号已不可靠 —— 2026-10-26 实测：指针所指规则与正文的词面重合中位数 0.00，仅 1/59 指中最佳匹配。**请按规则文本/关键词检索，勿按编号取规则。**
-> 生成时间：2026-12-20 21:32　｜　条目数：**50**
+> 生成时间：2026-12-21 12:41　｜　条目数：**51**
 
-- **按类型**：silent-failure×2　false-positive×1　false-negative / environment-boundary×1　（另有 46 条未标注该字段）
-- **按等级**：P1×2　P0×1　P2×1　🔴 数据完整性×1　（另有 45 条未标注该字段）
+- **按类型**：silent-failure×2　数据完整性×1　false-positive×1　false-negative / environment-boundary×1　（另有 46 条未标注该字段）
+- **按等级**：P0×2　P1×2　P2×1　🔴 数据完整性×1　（另有 45 条未标注该字段）
 
 | 日期 | 标题 | 等级 | 类型 | 状态 | 文件 |
 |---|---|---|---|---|---|
+| 2026-12-21 | daily_quote 的 volume/amount 随写入源混用三种单位：VWM 量能条件在换源日 100 倍跳变（2026-12-21） | P0 | 数据完整性（silent-failure） | 已修复（2026-12-21） | `2026-12-21-daily-quote-volume-unit-mixed.md` |
 | 2026-12-20 | pandas-ta 硬钉 numba==0.61.2 锁死 pandas 3 / technical 1.8：先核实业务零引用再移除（2026-12-20） | — | — | — | `2026-12-20-pandas-ta-numba-pin-blocked-pandas3.md` |
 | 2026-12-20 | PostgreSQL ALTER COLUMN TYPE 被依赖视图阻塞：先删视图、改列、按原定义重建（2026-12-20） | — | — | — | `2026-12-20-alter-column-type-blocked-by-view.md` |
 | 2026-12-19 | 历史回测旧 vs 新引擎对照：git archive + 隔离子进程；bandit 禁 extractall fallback（2026-12-19） | — | — | — | `2026-12-19-legacy-vs-new-engine-same-data-comparison.md` |
