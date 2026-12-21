@@ -104,12 +104,14 @@ class ReportService(
                     )
 
                 if latest_date:
-                    # 过滤流动性：当日总成交额 >= 3亿（粗略: 成交量*均价 / 1e8）
+                    # 过滤流动性：当日总成交额 >= 3亿
+                    # 单位：daily_quote.amount 为「千元」（与 Tushare daily 一致，2026-12-21 起全表统一），
+                    # 3 亿元 = 300,000 千元。此前按「元」写成 300000000，只有腾讯回补（股/元）写入的行能命中。
                     result = db.execute(
                         text("""SELECT ts_code FROM daily_quote
                            WHERE trade_date = :ld
                            AND volume > 0
-                           AND amount >= 300000000
+                           AND amount >= 300000
                            AND (ts_code LIKE '60%' OR ts_code LIKE '00%' OR ts_code LIKE '30%' OR ts_code LIKE '68%')
                            ORDER BY ts_code"""),
                         {"ld": latest_date},
