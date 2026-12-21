@@ -6,7 +6,7 @@ import logging
 from enum import Enum
 
 from core.config import settings
-from core.constants import DEFAULT_ACCOUNT_ID
+from core.constants import DEFAULT_ACCOUNT_ID, SIMULATION_ACCOUNT_ID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from models.database import get_db_session
 from pydantic import BaseModel
@@ -95,9 +95,11 @@ async def create_order(req: OrderRequest, db: Session = Depends(get_db_session))
     POST /api/v1/orders/
     """
     try:
-        blocked = _do_risk_check(_build_risk_ctrl(db, req.account_id), req)
-        if blocked:
-            return blocked
+        # 模拟盘 SIM_001 免风控前置（2026-12-21 用户「模拟盘最高授权、不做限制」）；实盘账户照旧
+        if req.account_id != SIMULATION_ACCOUNT_ID:
+            blocked = _do_risk_check(_build_risk_ctrl(db, req.account_id), req)
+            if blocked:
+                return blocked
 
         order = _do_create_order(_build_order_mgr(db, req.account_id), req)
 
@@ -127,9 +129,11 @@ async def submit_order(req: OrderRequest, db: Session = Depends(get_db_session))
     POST /api/v1/orders/submit
     """
     try:
-        blocked = _do_risk_check(_build_risk_ctrl(db, req.account_id), req)
-        if blocked:
-            return blocked
+        # 模拟盘 SIM_001 免风控前置（2026-12-21 用户「模拟盘最高授权、不做限制」）；实盘账户照旧
+        if req.account_id != SIMULATION_ACCOUNT_ID:
+            blocked = _do_risk_check(_build_risk_ctrl(db, req.account_id), req)
+            if blocked:
+                return blocked
 
         mgr = _build_order_mgr(db, req.account_id)
         order = _do_create_order(mgr, req)

@@ -1,28 +1,22 @@
-"""模拟盘纸面成交（2026-12-20 用户授权）—— **仅 SIM_001，不触达实盘与券商**。
+"""模拟盘纸面成交（2026-12-20 授权「模拟盘成交」；2026-12-21 用户「模拟盘给最高授权操作不做限制」）——
+**仅 SIM_001，不触达实盘与券商；不做风险/情绪/仓位限制**。
 
 在 live_pipeline 生成信号报告并写信号/证据账本之后，若 `PAPER_TRADE_ENABLED` 为真：
-  · 对报告中 `executable == True` 的 BUY/SELL 信号生成模拟盘（SIM_001）限价单；
-  · BUY 股数由 Kelly+ATR 仓位模块（`shared.position_sizing.atr_kelly_position_size`）测算；
-    情绪周期模块（`services.market_sentiment`）的 `regime_mult` 作为仓位上限乘数；
-    策略生命周期模块（`services.strategy_lifecycle`）的 `retire` 状态禁止新开仓；
-  · 通过 execution-service `POST /api/v1/orders/submit` 走数据库模拟成交（不调用 MiniQMT）；
-  · 结果写 `paper_trades_<时间戳>.json` 并记日志。
+  · 对报告中 BUY/SELL 信号（有正价格即可）生成模拟盘（SIM_001）限价单；
+  · **不做限制**（2026-12-21）：不看情绪乘数、不看策略生命周期、不限单票仓位/持仓只数、
+    不剔除 `executable=False`、不限制加仓——BUY 把当前可用现金在本次 BUY 候选间等分，
+    每只按等分预算向下取 100 股整数手（含佣金），不足 1 手跳过；
+  · 经 execution-service `POST /api/v1/orders/submit` 走数据库模拟成交（不调用 MiniQMT）；
+  · 结果写 `paper_trades_<时间戳>.json` 并记日志；情绪/生命周期/广度仍计算并写入结果作参考。
 
-硬边界（fail-closed）：
+硬边界（不变）：
   · 账户常量 `SIM_001`，不可通过参数/环境变量改为其它账户；`REAL_001` 一律拒绝；
   · 不读写 Claw 实盘账本 `.workbuddy/data/user/portfolio.json`；不导入券商/下单原生客户端；
   · 默认关闭：仅 `PAPER_TRADE_ENABLED ∈ {1,true,yes,on}` 时执行；
-  · 幂等：同一交易日 + 同一标的 + 同一方向最多一单（查当日 SIM_001 orders）；
-  · T+1：当日新开仓不可卖（`opened_at` 日期 >= trade_date 的持仓跳过 SELL）；
-  · 交易日/交易时段由 execution-service `order_validator` 兜底（非交易时段拒绝）。
-
-数据口径与近似说明：
-  · 市场宽度（advance/decline/涨停/跌停/炸板）取自 `daily_quote` 最近两个有数据的交易日收盘价；
-    涨停/跌停/炸板按代码前缀近似阈值（300/301/688/689 → 19.5%，4/8/920 → 29.5%，其它 9.75%），
-    不是全口径精确涨跌停统计；缺失 → 情绪模块 fail-closed（`regime_mult=0` → 当日不开新仓）。
-  · 策略生命周期指标取自 `signal_outcomes`（当前为空 → `probation` → 不阻止开仓）；
-  · Kelly 需要 win_rate/payoff_ratio；`signal_outcomes` 为空时不传（Kelly 权重 0 → 按风险预算/
-    仓位上限测算）。
+  · 保留的机械约束：每交易日 + 同一标的 + 同一方向最多一单（幂等）；A 股 100 股整手；
+    T+1（`opened_at` 日期 >= trade_date 的持仓跳过 SELL）；
+  · execution-service 对 SIM_001 免交易时段检查与风控前置（见 `order_manager/creation.py`、
+    `api/orders.py`）；资金充足性仍由 `PositionManager.open_position` 兜底（不会透支）。
 """
 
 from __future__ import annotations
@@ -38,10 +32,8 @@ from typing import Any
 
 from sqlalchemy import text
 
-from services.indicators.volatility import calculate_atr
 from services.market_sentiment import classify_sentiment
 from services.strategy_lifecycle import evaluate_strategy_lifecycle
-from shared.position_sizing import atr_kelly_position_size
 
 logger = logging.getLogger(__name__)
 
@@ -50,11 +42,9 @@ PAPER_SOURCE = "PAPER"
 PAPER_STRATEGY_NAME = "combo-vwm-bbr"
 PAPER_TRADE_ENABLED_ENV = "PAPER_TRADE_ENABLED"
 LOT_SIZE = 100
-MAX_PAPER_POSITIONS = 3
 COMMISSION_RATE = 0.0003
 MIN_COMMISSION = 5.0
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
-_ATR_MIN_BARS = 15
 
 
 def is_paper_trading_enabled(env: Mapping[str, str] | None = None) -> bool:
@@ -99,70 +89,30 @@ def _report_trade_date(report: Mapping[str, Any], fallback: date | None = None) 
     return parsed or fallback or datetime.now().date()
 
 
-def compute_atr_value(history: Any) -> float | None:
-    """从日线 bars（high/low/close）计算最后一根 ATR(14)；数据不足/非法返回 None。"""
-    if not isinstance(history, list | tuple) or len(history) < _ATR_MIN_BARS:
-        return None
-    highs: list[float] = []
-    lows: list[float] = []
-    closes: list[float] = []
-    for bar in history:
-        if not isinstance(bar, Mapping):
-            continue
-        high = _as_float(bar.get("high"))
-        low = _as_float(bar.get("low"))
-        close = _as_float(bar.get("close"))
-        if high is None or low is None or close is None:
-            continue
-        highs.append(high)
-        lows.append(low)
-        closes.append(close)
-    if len(closes) < _ATR_MIN_BARS:
-        return None
-    series = calculate_atr(highs, lows, closes, period=14)
-    if not series:
-        return None
-    value = _as_float(series[-1])
-    if value is None or math.isnan(value) or value <= 0:
-        return None
-    return value
-
-
 def _buy_commission(amount: float) -> float:
     return max(amount * COMMISSION_RATE, MIN_COMMISSION)
 
 
-def size_buy_order(
-    *,
-    price: float,
-    atr: float,
-    equity: float,
-    available_cash: float,
-    regime_mult: float,
-    win_rate: float | None = None,
-    payoff_ratio: float | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """Kelly+ATR 测股数 → 现金约束（含佣金）→ 整手向下取整；返回 (shares, sizing)。"""
-    if price <= 0 or atr <= 0 or equity <= 0 or available_cash <= 0:
-        return 0, {"reason": "invalid_input", "shares": 0}
-    sizing = atr_kelly_position_size(
-        price=price,
-        atr=atr,
-        equity=equity,
-        win_rate=win_rate,
-        payoff_ratio=payoff_ratio,
-        regime_mult=regime_mult,
-    )
-    shares = _as_int(sizing.get("shares")) or 0
-    shares = (shares // LOT_SIZE) * LOT_SIZE
-    while shares >= LOT_SIZE:
-        amount = price * shares
-        if amount + _buy_commission(amount) <= available_cash:
-            break
-        shares -= LOT_SIZE
-    if shares < LOT_SIZE:
-        shares = 0
-    return shares, sizing
+def max_lots_with_budget(price: float, budget: float) -> int:
+    """按预算（含佣金）最多可买多少手（100 股/手）；不足 1 手返回 0。"""
+    if price <= 0 or budget <= 0:
+        return 0
+    lot_cost = price * LOT_SIZE
+    lots = int(budget // lot_cost)
+    while lots > 0:
+        amount = lot_cost * lots
+        if amount + _buy_commission(amount) <= budget:
+            return lots
+        lots -= 1
+    return 0
+
+
+def _entry_price(entry: Mapping[str, Any]) -> float | None:
+    realtime = entry.get("realtime")
+    price = _as_float(realtime.get("current_price")) if isinstance(realtime, Mapping) else None
+    if price is None or price <= 0:
+        return None
+    return price
 
 
 def build_paper_plan(
@@ -172,17 +122,12 @@ def build_paper_plan(
     available_cash: float,
     positions: list[Mapping[str, Any]] | None,
     orders_today: list[tuple[str, str]] | None,
-    histories: Mapping[str, Any] | None,
     breadth: Mapping[str, Any] | None = None,
     lifecycle_status: str | None = None,
-    max_positions: int = MAX_PAPER_POSITIONS,
-    win_rate: float | None = None,
-    payoff_ratio: float | None = None,
 ) -> dict[str, Any]:
-    """纯计划函数（不触网/不写库）：生成模拟盘下单计划与跳过原因。"""
+    """纯计划函数（不触网/不写库）：按「不做限制」规则生成模拟盘下单计划与跳过原因。"""
     trade_date = _report_trade_date(report)
     sentiment = classify_sentiment(dict(breadth) if isinstance(breadth, Mapping) else None)
-    regime_mult = _as_float(sentiment.get("regime_mult")) or 0.0
     equity = _as_float(total_assets) or 0.0
     cash = _as_float(available_cash) or 0.0
     cash_start = cash
@@ -195,9 +140,6 @@ def build_paper_plan(
     for pair in orders_today or []:
         if isinstance(pair, tuple | list) and len(pair) == 2:
             placed.add((str(pair[0]), str(pair[1]).upper()))
-    slots = max(0, int(max_positions) - len(held))
-    retire_block = lifecycle_status == "retire"
-    hist_map: Mapping[str, Any] = histories or {}
 
     orders: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
@@ -205,52 +147,33 @@ def build_paper_plan(
     def _skip(ts_code: str, direction: str, reason: str, **extra: Any) -> None:
         skipped.append({"ts_code": ts_code, "direction": direction, "reason": reason, **extra})
 
+    # ---- BUY：可用现金在本次 BUY 候选间等分，按等分预算整手买入（不限仓位/只数/情绪/生命周期） ----
+    priced_buys: list[tuple[str, float, Mapping[str, Any]]] = []
     for entry in report.get("buy") or []:
         if not isinstance(entry, Mapping):
             continue
         ts_code = str(entry.get("ts_code") or "")
         if not ts_code:
             continue
-        if entry.get("executable") is not True:
-            _skip(ts_code, "BUY", "not_executable")
-            continue
-        realtime = entry.get("realtime")
-        price = _as_float(realtime.get("current_price")) if isinstance(realtime, Mapping) else None
-        if price is None or price <= 0:
+        price = _entry_price(entry)
+        if price is None:
             _skip(ts_code, "BUY", "price_missing")
-            continue
-        if ts_code in held:
-            _skip(ts_code, "BUY", "already_held")
             continue
         if (ts_code, "BUY") in placed:
             _skip(ts_code, "BUY", "duplicate_order")
             continue
-        if retire_block:
-            _skip(ts_code, "BUY", "strategy_lifecycle_retire")
+        priced_buys.append((ts_code, price, entry))
+
+    budget = (cash / len(priced_buys)) if priced_buys and cash > 0 else 0.0
+    for ts_code, price, entry in priced_buys:
+        lots = max_lots_with_budget(price, min(budget, cash))
+        if lots < 1:
+            _skip(ts_code, "BUY", "insufficient_cash", budget=round(budget, 2))
             continue
-        if slots <= 0:
-            _skip(ts_code, "BUY", "max_positions")
-            continue
-        atr = compute_atr_value(hist_map.get(ts_code))
-        if atr is None:
-            _skip(ts_code, "BUY", "atr_unavailable")
-            continue
-        shares, sizing = size_buy_order(
-            price=price,
-            atr=atr,
-            equity=equity,
-            available_cash=cash,
-            regime_mult=regime_mult,
-            win_rate=win_rate,
-            payoff_ratio=payoff_ratio,
-        )
-        if shares < LOT_SIZE:
-            _skip(ts_code, "BUY", "size_zero", sizing=sizing)
-            continue
+        shares = lots * LOT_SIZE
         amount = price * shares
         commission = _buy_commission(amount)
         cash -= amount + commission
-        slots -= 1
         placed.add((ts_code, "BUY"))
         orders.append(
             {
@@ -261,28 +184,20 @@ def build_paper_plan(
                 "strategy_name": PAPER_STRATEGY_NAME,
                 "amount": round(amount, 2),
                 "commission": round(commission, 2),
-                "sizing": {
-                    "shares": shares,
-                    "weight": sizing.get("weight"),
-                    "stop_price": sizing.get("stop_price"),
-                    "planned_risk": sizing.get("planned_risk"),
-                    "regime_mult": regime_mult,
-                },
+                "signal_executable": entry.get("executable"),
+                "sizing": {"budget": round(budget, 2), "lots": lots},
             }
         )
 
+    # ---- SELL：可用持仓整手全卖（T+1 当日买入跳过） ----
     for entry in report.get("sell") or []:
         if not isinstance(entry, Mapping):
             continue
         ts_code = str(entry.get("ts_code") or "")
         if not ts_code:
             continue
-        if entry.get("executable") is not True:
-            _skip(ts_code, "SELL", "not_executable")
-            continue
-        realtime = entry.get("realtime")
-        price = _as_float(realtime.get("current_price")) if isinstance(realtime, Mapping) else None
-        if price is None or price <= 0:
+        price = _entry_price(entry)
+        if price is None:
             _skip(ts_code, "SELL", "price_missing")
             continue
         pos = held.get(ts_code)
@@ -311,13 +226,14 @@ def build_paper_plan(
                 "strategy_name": PAPER_STRATEGY_NAME,
                 "amount": round(price * qty, 2),
                 "commission": round(_buy_commission(price * qty), 2),
+                "signal_executable": entry.get("executable"),
             }
         )
 
     return {
         "trade_date": trade_date.isoformat(),
+        "unrestricted": True,
         "sentiment": sentiment,
-        "regime_mult": regime_mult,
         "lifecycle_status": lifecycle_status,
         "orders": orders,
         "skipped": skipped,
@@ -326,6 +242,8 @@ def build_paper_plan(
             "available_cash_start": cash_start,
             "available_cash_end": round(max(cash, 0.0), 2),
             "held_count": len(held),
+            "buy_candidates": len(priced_buys),
+            "per_buy_budget": round(budget, 2),
         },
     }
 
@@ -376,7 +294,7 @@ def _load_state(conn: Any, trade_date: date) -> dict[str, Any] | None:
 
 
 def _load_breadth(conn: Any) -> dict[str, Any] | None:
-    """由 daily_quote 最近两个交易日收盘价近似计算市场宽度（见模块 docstring 口径说明）。"""
+    """由 daily_quote 最近两个交易日收盘价近似计算市场宽度（仅作记录/参考，不参与限制）。"""
     rows = conn.execute(
         text("SELECT DISTINCT trade_date FROM daily_quote ORDER BY trade_date DESC LIMIT 2")
     ).fetchall()
@@ -482,7 +400,6 @@ def _default_submit(payload: dict[str, Any]) -> dict[str, Any]:
 def run_paper_trading(
     report: Mapping[str, Any],
     *,
-    histories: Mapping[str, Any] | None = None,
     engine: Any = None,
     output_dir: str | Path | None = None,
     submit: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
@@ -493,6 +410,7 @@ def run_paper_trading(
     trade_date = _report_trade_date(report, fallback=current.date())
     result: dict[str, Any] = {
         "status": "ok",
+        "unrestricted": True,
         "account_id": PAPER_ACCOUNT_ID,
         "trade_date": trade_date.isoformat(),
         "generated_at": current.isoformat(),
@@ -524,7 +442,6 @@ def run_paper_trading(
         available_cash=state["available_cash"],
         positions=state["positions"],
         orders_today=state["orders_today"],
-        histories=histories or {},
         breadth=breadth,
         lifecycle_status=str(lifecycle.get("status") or ""),
     )

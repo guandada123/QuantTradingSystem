@@ -3,6 +3,7 @@
 import logging
 
 from core.config import settings
+from core.constants import SIMULATION_ACCOUNT_ID
 from sqlalchemy import text
 
 from .. import order_validator
@@ -34,8 +35,8 @@ class _CreationMixin(_OrderManagerContract):
         if validation_error:
             raise ValueError(validation_error)
 
-        # 交易时间检查
-        if not settings.ALLOW_OFF_HOURS_TRADING:
+        # 交易时间检查（模拟盘 SIM_001 免检：2026-12-21 用户「模拟盘最高授权、不做限制」）
+        if not settings.ALLOW_OFF_HOURS_TRADING and self.account_id != SIMULATION_ACCOUNT_ID:
             trading_error = order_validator.check_trading_hours()
             if trading_error:
                 raise ValueError(trading_error)
