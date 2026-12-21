@@ -726,11 +726,14 @@ def main() -> int:
         stocks = build_stock_list(snapshot)
         # 如果 Claw 数据不到，从已优化参数列表补充
         if len(stocks) < 5:
-            from services.param_grids import _STOCK_PARAMS_CACHE, _ensure_stock_params_loaded
+            # 2026-12-21 修：必须按模块属性读取缓存。此前 `from ... import _STOCK_PARAMS_CACHE`
+            # 在 import 时绑定到 None（模块级初始值），_ensure_stock_params_loaded() 重新赋值
+            # 模块全局后本地名字仍是 None → 优化池永远补 0 只（候选池只剩 watchlist 1 只）。
+            from services import param_grids
 
-            _ensure_stock_params_loaded()
+            param_grids._ensure_stock_params_loaded()
             added = 0
-            for key in sorted(_STOCK_PARAMS_CACHE or {}):
+            for key in sorted(param_grids._STOCK_PARAMS_CACHE or {}):
                 if key.startswith("vwm:"):
                     ts_code = key.split(":", 1)[1]
                     if ts_code not in {s["ts_code"] for s in stocks} and added < 15:
