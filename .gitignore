@@ -45,6 +45,9 @@ shared/claw_data/advanced_rules_state.json
 # 且含实盘持仓/成本/盈亏。QTS 代码、测试、CI 均不读取该文件（已核实），故停止跟踪。
 # 注意：watchlist.json 不在此列——它变更低频，作为自选股配置种子保留版本化。
 shared/claw_data/portfolio.json
+# 2026-12-21：AI 每日复盘（15:30 ai_review）成功时写入 shared/qts_ai_review.json 供 Claw 晚报引用，
+# 属每日覆盖的生成物（此前因 DEEPSEEK_API_KEY 失效从未生成过）→ 不提交
+shared/qts_ai_review.json
 *.py,cover
 *_diag*.py
 *_dbg*.py
