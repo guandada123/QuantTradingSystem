@@ -63,9 +63,34 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 | 12-17 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:02 启动、13:10:03 退出码 0；双端 1003 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at；摘要新增 valid_signals=1 / no_data_signals=0，来源字段不变） | 上午双路主路命中；09:42:03 启动、09:42:05 退出码 0；双端 1003 B 逐字节一致 |
 | 12-18 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:03 启动、13:10:05 退出码 0；双端 1375 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at；摘要 buy_signals=1，来源 watchlist） | 上午双路主路命中；09:42:02 启动、09:42:04 退出码 0；双端 1372 B 逐字节一致；首次出现买入信号 002338.SZ 奥普光电（source=watchlist，combo=BUY，realtime={} 空） |
 | 12-21 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 不一致（13:10:04 启动、13:10:06 退出码 0；双端 9982 B 逐字节一致；13:10 total_stocks=16，因 11:12 盘中部署 `321103b` 修复 optimized_pool 补充，非数据源异常；diff 378 行） | 上午双路主路命中；09:42:02 启动、09:42:04 退出码 0；双端 1774 B 逐字节一致；摘要新增 realtime 可执行性字段（executable 0 / unexecutable 1）；容器 `PAPER_TRADE_ENABLED=true` 模拟盘执行 enabled（planned 0 / filled 0） |
-| 12-22 | | | | | |
+| 12-22 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 16 | 来源字段一致（13:10:04 启动、13:10:07 退出码 0；双端 9981 B 逐字节一致）；信号明细变动：4 只 SELL↔HOLD 互换（000333→HOLD、600519→HOLD、002049→SELL、600522→SELL），计数不变（buy 0 / sell 6 / hold 10）；diff 360 行来自实时价格与 as_of | 上午双路主路命中；09:42:03 启动、09:42:05 退出码 0；双端 9974 B 逐字节一致；total_stocks=16、buy 0 / sell 6 / hold 10、executable 15 / unexecutable 1、realtime_coverage 1.0 |
 
-12-22 完成当日两次核验后才汇总。每路分别报「主路命中 / 7」「回退 / 7」「不可用 / 7」「合法空 / 7」；固定分母不因缺报缩小，未知不算命中，也不等于已证实 unavailable。另列各路上午可评数 N、缺报/不可评日期及各指标 / N（N=0 写不可评）；12-14 截至当日两路 N 各为 1。午后异常单列，包括上午正常但下午不可用，不能将当天报为全日正常或用上午覆盖异常。
+### 首周汇总（2026-12-14 至 12-22，7 个交易日，12-22 18:3x 完成）
+
+**样本**：7 个交易日（12-14、15、16、17、18、21、22）的 09:42 自动首跑各 1 条，共 7 条；缺报 0 天，人工补跑 0 条。13:10 对照 7 次均正常运行（退出码 0、双端逐字节一致），其中 12-21 13:10 因盘中部署 `321103b` 出现股票池 1→16 的扩容，两路 `claw_sources` 字段不变。
+
+| 路径（09:42） | 主路命中 | 回退 | 不可用 | 合法空 | 可评数 N | 缺报/不可评 |
+|---|---|---|---|---|---|---|
+| portfolio | 7/7 | 0/7 | 0/7 | 7/7（全 primary_valid） | 7 | 无 |
+| watchlist | 7/7 | 0/7 | 0/7 | 0/7（healthy 7/7） | 7 | 无 |
+
+- portfolio 7 天：`source=primary` 7/7、`status=empty` 7/7、`reason=primary_valid` 7/7、`freshness=fresh` 7/7（`age_seconds` 93–1901）。
+- watchlist 7 天：`source=primary` 7/7、`status=healthy` 7/7、`reason=primary_valid` 7/7、`freshness=stale` 7/7（`age_seconds` 10,258,142–10,949,339 秒）。
+- 13:10 对照：两路同样 7/7 `primary` / `primary_valid`，无回退、无 `unavailable`。
+
+**判据核对**：
+
+- 主路径命中率 ≥ 6/7：portfolio 7/7 ✅、watchlist 7/7 ✅
+- `unavailable` 出现 0 次：0 ✅
+- `empty` 须为 `primary_valid`：portfolio 7/7 为 `source=primary, reason=primary_valid` ✅
+- 结论：三项判据均满足，**P0-3 修复在首周真实运行中生效**；未触发回滚条件（无 `unavailable`、无 `claw_sources` 缺失、无合法数据被误判 `invalid_schema`）。
+
+**同期观察（不改变上述判据）**：
+
+1. 观察列表数据文件 `Claw/.workbuddy/data/simulation/watchlist.json` 文件 mtime 为 2026-08-17 16:13，7 天全部 `stale`（约 120–127 天）。12-18 首次出现的买入信号 002338.SZ（`source=watchlist`）与当日 `unexecutable_signals=1` 均来自该陈旧来源；该文件未更新属业务数据侧事项，不是 `claw_sources` 链路问题。
+2. 报告结构在周内随同仓库其他提交变化：12-17 起 `summary` 增 `valid_signals` / `no_data_signals`（`7f217b8`）；12-21 起增 `realtime_*` / `executable_signals` / `unexecutable_signals` 及 `warnings`（`3159dcd`）；12-21 11:12 `321103b` 修复 `optimized_pool` 补池后 `total_stocks` 1→16，12-22 维持 16（buy 0 / sell 6 / hold 10）。
+3. 12-20 23:15 起容器 `PAPER_TRADE_ENABLED=true` 使 SIM_001 模拟盘在无参运行后自动执行（`764dbc8`）：12-21、12-22 生成 `paper_trades_*.json`，`planned=0`、`filled=0`、`skipped` 均为 6（SELL 但 `no_position`），未产生任何成交，本观测的退出码与报告契约未受影响。
+4. 12-22 下午与上午信号明细有 4 只 SELL↔HOLD 互换（000333、600519→HOLD；002049、600522→SELL），汇总计数不变（buy 0 / sell 6 / hold 10），属实时价格驱动的正常重算。
 
 ## 触发回滚条件
 
