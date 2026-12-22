@@ -203,3 +203,16 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 | 结论 | 盘中 09:42/13:10 调度跑 `realtime_pipeline.sh` 只产生信号报告 JSON，全链路无真实下单路径；`AUTO_EXECUTE_SIGNALS=true` 是既有历史配置，且即便被调用也只是模拟账本、无实盘通道。**观测窗口可正常开启** |
 
 > 例外说明：若未来有外部进程（如中台、人工触发）POST `/signal-execute`，`AUTO_EXECUTE_SIGNALS=true` 会放行。当前无此调用方，属「配置潜在风险、无实际路径」。
+
+## 收官后状态与后续（2026-12-22 22:5x 记录）
+
+**首周观测已于 2026-12-22 收官（7/7，判据全过，结论见「首周汇总」节）。**
+
+**调度现状**：`com.user.wb-realtime-signal` 仍载入且 12-23（交易日）起照常 09:42 / 13:10 运行（`launchctl list` → `- 0`，plist StartCalendarInterval Weekday 1–5 × 09:42/13:10 未变）。首周结束后它继续每个交易日产出 `live_signals_YYYYMMDD_HHMM.json` 与 `claw_sources`——这是正常持续运行，不是观测任务的一部分。
+
+**若后续要回到「观测期外」的常态**：
+- 本手册的七日统计口径与判据仅适用 12-14 至 12-22 窗口；12-23 起的报告不再计入首周统计。
+- 调度是否继续由用户裁定（12-13 裁定为「恢复实时调度（不推群）」）；若要停：`launchctl bootout gui/$(id -u)/com.user.wb-realtime-signal` + `launchctl disable`（两动作，防重启复活），并视需要同步停用 plist。
+- 继续运行时的看护沿用「触发回滚条件」三条；`claw_sources` 字段、双端落盘与逐字节一致仍适用。
+
+**仍未闭合（与本手册无关）**：审计问题档 H1–H4 / M1–M6 / L1–L6 原条文缺（未知不代签）；watchlist.json 自 2026-08-17 未更新（`stale` 设计内标记）；12-21 起模拟盘自动执行启用但 0 成交。
