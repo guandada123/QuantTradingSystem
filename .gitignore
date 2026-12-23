@@ -23,6 +23,7 @@ __pycache__/
 Thumbs.db
 *.log
 *.bak
+*.bak-*
 
 # 数据
 *.csv

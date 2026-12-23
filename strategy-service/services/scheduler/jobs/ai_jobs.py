@@ -79,15 +79,16 @@ async def ai_review():
 
         user_message = f"请分析以下持仓表现：\n{pos_text}"
 
-        api_key = settings.DEEPSEEK_API_KEY
+        # 2026-12-22: 走 OpenCode Go 订阅额度（此前用 DeepSeek 付费 key）
+        api_key = settings.OPENCODE_GO_API_KEY
         if not api_key:
-            raise ValueError("DEEPSEEK_API_KEY 未配置")
+            raise ValueError("OPENCODE_GO_API_KEY 未配置")
 
-        client = AIClient(api_keys={ModelProvider.DEEPSEEK: api_key})
+        client = AIClient(api_keys={ModelProvider.OPENCODE_GO: api_key})
         ai_t0 = time.monotonic()
         response = await client.call(
-            provider=ModelProvider.DEEPSEEK,
-            model_name="deepseek-chat",
+            provider=ModelProvider.OPENCODE_GO,
+            model_name=settings.OPENCODE_GO_MODEL,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_message},

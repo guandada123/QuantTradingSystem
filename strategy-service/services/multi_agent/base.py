@@ -87,6 +87,9 @@ class BaseAgent:
 
             from ..ai_client import ModelProvider
 
+            # 2026-12-23 审计标注：本 multi_agent 路径当前未被 API/定时任务引用（仅测试使用）；
+            # 若启用，须先把 "deepseek" 映射切到 ModelProvider.OPENCODE_GO、模型改 deepseek-v4.1-flash，
+            # 不再走 api.deepseek.com 的旧付费通道。
             PROVIDER_MAP = {
                 "deepseek": ModelProvider.DEEPSEEK,
                 "glm": ModelProvider.GLM,

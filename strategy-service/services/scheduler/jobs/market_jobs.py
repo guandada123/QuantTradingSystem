@@ -47,9 +47,10 @@ async def market_scan():
         # 执行选股分析
         from services.ai_client import AIClient, ModelProvider
 
-        api_key = settings.DEEPSEEK_API_KEY
+        # 2026-12-22: 走 OpenCode Go 订阅额度（此前用 DeepSeek 付费 key，实测余额 ¥15.66）
+        api_key = settings.OPENCODE_GO_API_KEY
         if api_key:
-            client = AIClient(api_keys={ModelProvider.DEEPSEEK: api_key})
+            client = AIClient(api_keys={ModelProvider.OPENCODE_GO: api_key})
             # 构建扫描prompt — v1.3 批量查询技术指标（修复循环内反复开DB）
             candidates_text_parts = []
             try:
@@ -97,8 +98,8 @@ async def market_scan():
 
             ai_t0 = time.monotonic()
             result = client.call_sync(
-                provider=ModelProvider.DEEPSEEK,
-                model_name="deepseek-chat",
+                provider=ModelProvider.OPENCODE_GO,
+                model_name=settings.OPENCODE_GO_MODEL,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_message},
@@ -127,7 +128,7 @@ async def market_scan():
                 )
         else:
             logger.warning(
-                "[定时任务] 智能选股跳过：DEEPSEEK_API_KEY未配置",
+                "[定时任务] 智能选股跳过：OPENCODE_GO_API_KEY未配置",
                 candidate_count=candidates_count,
             )
 

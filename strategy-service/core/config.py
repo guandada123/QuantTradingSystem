@@ -38,6 +38,10 @@ class Settings(BaseSettings):
 
     # AI模型API密钥
     DEEPSEEK_API_KEY: str | None = None
+    # 2026-12-22: 智能选股/持仓复盘切到 OpenCode Go 订阅额度，与 DeepSeek 付费通道隔离
+    # （端点由 AIClient.ENDPOINTS 常量决定；原 OPENCODE_GO_BASE_URL 声明未被读取，已于 12-23 审计删除）
+    OPENCODE_GO_API_KEY: str | None = None
+    OPENCODE_GO_MODEL: str = "deepseek-v4.1-flash"
     GLM_API_KEY: str | None = None
     KIMI_API_KEY: str | None = None
     MINIMAX_API_KEY: str | None = None
@@ -84,7 +88,13 @@ class Settings(BaseSettings):
                 errors.append("DATABASE_URL: 密码为空")
 
         # AI 密钥（仅警告）
-        ai_keys = [self.DEEPSEEK_API_KEY, self.GLM_API_KEY, self.KIMI_API_KEY, self.MINIMAX_API_KEY]
+        ai_keys = [
+            self.DEEPSEEK_API_KEY,
+            self.OPENCODE_GO_API_KEY,
+            self.GLM_API_KEY,
+            self.KIMI_API_KEY,
+            self.MINIMAX_API_KEY,
+        ]
         if not any(ai_keys):
             logger.warning("AI模型: 未配置API密钥，AI功能将不可用")
 

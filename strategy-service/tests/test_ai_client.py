@@ -37,10 +37,11 @@ class TestModelProvider:
         assert ModelProvider.GLM.value == "glm"
         assert ModelProvider.MINIMAX.value == "minimax"
         assert ModelProvider.HY3.value == "hy3"
+        assert ModelProvider.OPENCODE_GO.value == "opencode_go"
 
     def test_enum_members(self):
         """所有预期成员都存在"""
-        expected = {"DEEPSEEK", "KIMI", "GLM", "MINIMAX", "HY3"}
+        expected = {"DEEPSEEK", "KIMI", "GLM", "MINIMAX", "HY3", "OPENCODE_GO"}
         assert set(m.name for m in ModelProvider) == expected
 
 
@@ -108,8 +109,8 @@ class TestAIClientInit:
 
     def test_endpoints_and_pricing_are_class_vars(self):
         """ENDPOINTS 和 PRICING 是类变量"""
-        assert len(AIClient.ENDPOINTS) == 4  # HY3 无独立端点
-        assert len(AIClient.PRICING) == 5  # 所有 5 个 provider 都有定价
+        assert len(AIClient.ENDPOINTS) == 5  # HY3 无独立端点；含 OPENCODE_GO
+        assert len(AIClient.PRICING) == 6  # 所有 6 个 provider 都有定价
 
 
 # =========================================================================
@@ -544,3 +545,81 @@ class TestHY3Provider:
         # 成本使用 HY3 定价计算
         expected_cost = 10 * 0.0001 / 1000 + 10 * 0.0002 / 1000
         assert result.cost == pytest.approx(expected_cost, rel=1e-6)
+
+
+class TestOpenCodeGoProvider:
+    """OPENCODE_GO provider: dedicated endpoint, agent headers and max reasoning."""
+
+    @pytest.mark.asyncio
+    async def test_go_call_sends_agent_headers_and_reasoning(self):
+        """Go endpoint gets identified UA, stable session id and max reasoning effort."""
+        client = AIClient(api_keys={ModelProvider.OPENCODE_GO: "oc-sk-test"})
+        mock_response_data = {
+            "choices": [{"message": {"content": "go ok"}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 10},
+        }
+        mock_async = AsyncMock()
+        mock_async.__aenter__.return_value = mock_async
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = mock_response_data
+        mock_resp.raise_for_status.return_value = None
+        mock_async.post.return_value = mock_resp
+
+        with patch("services.ai_client.httpx.AsyncClient", return_value=mock_async):
+            result = await client.call(
+                provider=ModelProvider.OPENCODE_GO,
+                model_name="deepseek-v4.1-flash",
+                messages=[{"role": "user", "content": "ping"}],
+            )
+
+        assert result.success is True
+        call_args = mock_async.post.call_args
+        assert "opencode.ai/inference/go" in str(call_args[0][0])
+        sent_headers = call_args[1]["headers"]
+        assert sent_headers["Authorization"] == "Bearer oc-sk-test"
+        assert sent_headers["User-Agent"] == "qts-strategy-service/1.0"
+        assert sent_headers["x-opencode-session"].startswith("qts-strategy-")
+        assert call_args[1]["json"]["reasoning_effort"] == "max"
+
+    def test_go_sync_call_sends_agent_headers(self):
+        """Sync path also injects Go headers and max reasoning effort."""
+        client = AIClient(api_keys={ModelProvider.OPENCODE_GO: "oc-sk-test"})
+        mock_response_data = {
+            "choices": [{"message": {"content": "go ok"}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 10},
+        }
+        mock_sync = MagicMock()
+        mock_sync.__enter__.return_value = mock_sync
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = mock_response_data
+        mock_resp.raise_for_status.return_value = None
+        mock_sync.post.return_value = mock_resp
+
+        with patch("services.ai_client.httpx.Client", return_value=mock_sync):
+            result = client.call_sync(
+                provider=ModelProvider.OPENCODE_GO,
+                model_name="deepseek-v4.1-flash",
+                messages=[{"role": "user", "content": "ping"}],
+            )
+
+        assert result.success is True
+        call_args = mock_sync.post.call_args
+        assert "opencode.ai/inference/go" in str(call_args[0][0])
+        assert call_args[1]["headers"]["User-Agent"] == "qts-strategy-service/1.0"
+        assert call_args[1]["json"]["reasoning_effort"] == "max"
+
+    def test_go_session_stable_across_calls(self):
+        """Identical conversation keeps the same session id."""
+        client = AIClient(api_keys={ModelProvider.OPENCODE_GO: "oc-sk-test"})
+        messages = [{"role": "user", "content": "same conversation"}]
+        _, body1 = client._go_headers_and_body("oc-sk-test", messages, {})
+        h1, _ = client._go_headers_and_body("oc-sk-test", messages, {})
+        h2, _ = client._go_headers_and_body(
+            "oc-sk-test", [{"role": "user", "content": "other conversation"}], {}
+        )
+        assert (
+            h1["x-opencode-session"]
+            == client._go_headers_and_body("oc-sk-test", messages, {})[0]["x-opencode-session"]
+        )
+        assert h1["x-opencode-session"] != h2["x-opencode-session"]
+        assert body1["reasoning_effort"] == "max"
