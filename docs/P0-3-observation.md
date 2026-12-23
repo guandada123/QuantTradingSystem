@@ -78,6 +78,8 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 - watchlist 7 天：`source=primary` 7/7、`status=healthy` 7/7、`reason=primary_valid` 7/7、`freshness=stale` 7/7（`age_seconds` 10,258,142–10,949,339 秒）。
 - 13:10 对照：两路同样 7/7 `primary` / `primary_valid`，无回退、无 `unavailable`。
 
+**补充口径说明**：13:10 栏的「不一致」仅表示该次对照与 09:42 首跑存在差异（12-21 为票池扩容、12-22 为价格重算），均不改变首周判据所依据的 09:42 首跑样本，也不构成回滚触发条件。
+
 **判据核对**：
 
 - 主路径命中率 ≥ 6/7：portfolio 7/7 ✅、watchlist 7/7 ✅
