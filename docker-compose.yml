@@ -42,6 +42,8 @@ services:
       #   但**更新密钥即自动生效**，无需再改 compose。
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      # 2026-12-22: 智能选股/持仓复盘走 OpenCode Go 订阅额度，与上面的 DeepSeek 付费通道隔离
+      - OPENCODE_GO_API_KEY=${OPENCODE_GO_API_KEY:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       # 2026-12-18（1-5）：安全默认关；此前这里硬编码 true，与 core/config.py 默认 False、.env.example false 不一致。
       # 需要自动执行时显式设置环境变量 AUTO_EXECUTE_SIGNALS=true；/signal-execute 回执契约已由 #152 修正。
@@ -146,8 +148,12 @@ services:
     environment:
       # 时区统一为北京时间（2026-09-29）：此前容器与 PG 都是 UTC，导致 DB 默认 now() 写出的时间戳早 8 小时、凌晨的日期会记成前一天
       - TZ=Asia/Shanghai
-      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
-      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      # 2026-12-22: ai-scheduler 切到 OpenCode Go 订阅端点；
+      # 容器内仍使用 DEEPSEEK_* 变量名（llm_client 契约不变），取值来自独立的 OPENCODE_GO_* 配置，
+      # 避免污染 strategy-service 继续使用的 DEEPSEEK_API_KEY。
+      - DEEPSEEK_API_KEY=${OPENCODE_GO_API_KEY}
+      - DEEPSEEK_BASE_URL=${OPENCODE_GO_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
+      - DEEPSEEK_MODEL=${OPENCODE_GO_MODEL:-deepseek-v4.1-flash}
       - STRATEGY_SERVICE_URL=http://strategy-service:8000
       # strategy-service 所有 /api/v1 路由挂 get_current_user；ai-scheduler 服务间调用需带 X-API-Key
       - STRATEGY_SERVICE_API_KEY=${API_KEYS}

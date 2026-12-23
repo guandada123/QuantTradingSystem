@@ -1,8 +1,15 @@
 """
-LLM客户端 — 封装 DeepSeek API 调用
+LLM客户端 — 封装 DeepSeek / OpenCode Go API 调用
 提供选股分析、每日复盘等 AI 能力
+
+OpenCode Go 接入说明（2026-12-22）：
+  Go 订阅端点与 OpenAI Chat Completions 兼容，但要求客户端标识自身
+  User-Agent，并在每个对话携带稳定的 x-opencode-session 请求头。
+  当 DEEPSEEK_BASE_URL 指向 opencode.ai 时自动启用这两个头；
+  其他端点行为保持不变，既有测试契约不受影响。
 """
 
+import hashlib
 import json
 import logging
 from typing import Any
@@ -31,6 +38,32 @@ class LLMClient:
         self.base_url = (base_url or settings.DEEPSEEK_BASE_URL).rstrip("/")
         self.model = model or settings.DEEPSEEK_MODEL
         self.timeout = timeout or settings.AI_TIMEOUT_SECONDS
+        self._is_opencode_go = "opencode.ai" in self.base_url
+
+    def _build_headers(self, messages: list[dict]) -> dict[str, str]:
+        """Build request headers; OpenCode Go requires agent UA and session id."""
+        headers: dict[str, str] = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        if self._is_opencode_go:
+            seed = ""
+            for msg in messages:
+                if isinstance(msg, dict) and msg.get("role") == "user":
+                    content = msg.get("content")
+                    seed = (
+                        content
+                        if isinstance(content, str)
+                        else json.dumps(content, ensure_ascii=False, sort_keys=True)
+                    )
+                    break
+            if not seed:
+                seed = json.dumps(messages, ensure_ascii=False, sort_keys=True)
+            headers["User-Agent"] = "qts-ai-scheduler/1.0"
+            headers["x-opencode-session"] = (
+                "qts-" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:24]
+            )
+        return headers
 
     async def chat(
         self,
@@ -53,21 +86,25 @@ class LLMClient:
             httpx.HTTPError: API 调用失败
         """
         if not self.api_key:
-            raise ValueError("DEEPSEEK_API_KEY 未配置，请在 .env 中设置")
+            missing = "OPENCODE_GO_API_KEY" if self._is_opencode_go else "DEEPSEEK_API_KEY"
+            raise ValueError(f"{missing} 未配置，请在 .env 中设置")
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
+            body: dict[str, Any] = {
+                "model": self.model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            if self._is_opencode_go:
+                # OpenCode Go 订阅端点支持 OpenAI 风格 reasoning_effort；
+                # deepseek-v4.1-flash / glm-5.3-flash 支持 low/high/max，取 max。
+                body["reasoning_effort"] = "max"
+
             response = await client.post(
                 f"{self.base_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                },
+                headers=self._build_headers(messages),
+                json=body,
             )
             response.raise_for_status()
             resp_data: dict[str, Any] = response.json()
@@ -95,10 +132,12 @@ class LLMClient:
             "4. 操作建议"
         )
 
+        # 2026-12-23 审计修复：Go 端 reasoning_effort=max 吃掉 max_tokens，
+        # 实测 500 时 reasoning=504 / output=500 / content 为空；抬到 2000 留余量。
         result = await self.chat(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.5,
-            max_tokens=500,
+            max_tokens=2000,
         )
         try:
             content: str = (result.get("choices") or [{}])[0].get("message", {}).get("content", "")
@@ -129,10 +168,11 @@ class LLMClient:
             "4. 明日展望"
         )
 
+        # 2026-12-23 审计修复：同 analyze_stock，思考模式下 1000 预算偏紧，抬到 3000。
         result = await self.chat(
             messages=[{"role": "user", "content": prompt}],
             temperature=0.7,
-            max_tokens=1000,
+            max_tokens=3000,
         )
         try:
             content: str = (result.get("choices") or [{}])[0].get("message", {}).get("content", "")

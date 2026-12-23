@@ -1,8 +1,14 @@
 """
-AI模型客户端 v2.0
-支持DeepSeek/Kimi/GLM/MiniMax多模型统一调用接口
+AI模型客户端 v2.1
+支持DeepSeek/Kimi/GLM/MiniMax/OpenCode Go多模型统一调用接口
+
+2026-12-22: 新增 OPENCODE_GO provider，走 Go 订阅额度。
+Go 要求客户端标识自身 User-Agent 并在每个对话携带稳定 x-opencode-session；
+该 provider 自动补这两个头，并开启 max 推理档，不影响其他 provider 行为。
 """
 
+import hashlib
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -19,6 +25,7 @@ class ModelProvider(Enum):
     GLM = "glm"
     MINIMAX = "minimax"
     HY3 = "hy3"
+    OPENCODE_GO = "opencode_go"
 
 
 @dataclass
@@ -45,6 +52,7 @@ class AIClient:
         ModelProvider.KIMI: "https://api.moonshot.cn/v1/chat/completions",
         ModelProvider.GLM: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
         ModelProvider.MINIMAX: "https://api.minimax.chat/v1/text/chatcompletion_v2",
+        ModelProvider.OPENCODE_GO: "https://opencode.ai/inference/go/openai/v1/chat/completions",
     }
 
     # 模型价格（美元/1K tokens）
@@ -54,7 +62,35 @@ class AIClient:
         ModelProvider.GLM: {"input": 0.002, "output": 0.002},
         ModelProvider.MINIMAX: {"input": 0.0005, "output": 0.0005},
         ModelProvider.HY3: {"input": 0.0001, "output": 0.0002},
+        # Go 订阅额度内 cost=0；此处按目录牌价记估算，便于跨 provider 对比
+        ModelProvider.OPENCODE_GO: {"input": 0.00015, "output": 0.0006},
     }
+
+    @staticmethod
+    def _go_headers_and_body(api_key: str, messages: list, body: dict) -> tuple[dict, dict]:
+        """Inject Go-required agent headers and max reasoning effort."""
+        seed = ""
+        for msg in messages:
+            if isinstance(msg, dict) and msg.get("role") == "user":
+                content = msg.get("content")
+                seed = (
+                    content
+                    if isinstance(content, str)
+                    else json.dumps(content, ensure_ascii=False, sort_keys=True)
+                )
+                break
+        if not seed:
+            seed = json.dumps(messages, ensure_ascii=False, sort_keys=True)
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "qts-strategy-service/1.0",
+            "x-opencode-session": "qts-strategy-"
+            + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:24],
+        }
+        enriched = dict(body)
+        enriched["reasoning_effort"] = "max"
+        return headers, enriched
 
     def __init__(self, api_keys: dict[ModelProvider, str] | None = None):
         self.api_keys = api_keys or {}
@@ -113,9 +149,13 @@ class AIClient:
                 "max_tokens": max_tokens,
             }
 
+            if provider == ModelProvider.OPENCODE_GO:
+                headers, body = self._go_headers_and_body(api_key, messages, body)
+
             url = self.ENDPOINTS.get(provider, self.ENDPOINTS[ModelProvider.DEEPSEEK])
 
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            # 2026-12-23: OpenCode Go 推理档（reasoning_effort=max）单次耗时 24-44s，30s 会超时
+            async with httpx.AsyncClient(timeout=120.0) as client:
                 resp = await client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()
@@ -210,11 +250,13 @@ class AIClient:
                 "temperature": temperature,
                 "max_tokens": max_tokens,
             }
+            if provider == ModelProvider.OPENCODE_GO:
+                headers, body = self._go_headers_and_body(api_key, messages, body)
             url = self.ENDPOINTS.get(provider, self.ENDPOINTS[ModelProvider.DEEPSEEK])
 
             import httpx
 
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=120.0) as client:
                 resp = client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()

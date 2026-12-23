@@ -169,6 +169,7 @@ class TestLLMClientAnalyzeStock:
             call_json = mock_post.call_args[1]["json"]
             assert "贵州茅台" in call_json["messages"][0]["content"]
             assert "600519.SH" in call_json["messages"][0]["content"]
+            assert call_json["max_tokens"] == 2000
 
     @pytest.mark.asyncio
     async def test_analyze_stock_missing_fields(self):
@@ -239,6 +240,7 @@ class TestLLMClientGenerateReview:
             assert "上证指数" in call_json["messages"][0]["content"]
             assert "半导体" in call_json["messages"][0]["content"]
             assert "50.5" in call_json["messages"][0]["content"]
+            assert call_json["max_tokens"] == 3000
 
     @pytest.mark.asyncio
     async def test_generate_review_empty_market_data(self):
@@ -258,3 +260,75 @@ class TestLLMClientGenerateReview:
         with patch("httpx.AsyncClient.post", mock_post):
             result = await client.generate_review({})
             assert result == "无数据"
+
+
+class TestLLMClientOpenCodeGo:
+    """OpenCode Go subscription endpoint header injection tests."""
+
+    @pytest.mark.asyncio
+    async def test_go_endpoint_adds_agent_headers(self):
+        """Go endpoint gets dedicated User-Agent and stable session header."""
+        from services.llm_client import LLMClient
+
+        client = LLMClient(
+            api_key="test-key",
+            base_url="https://opencode.ai/inference/go/openai/v1",
+            model="deepseek-v4.1-flash",
+        )
+        mock_post = AsyncMock()
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json = MagicMock(return_value={"choices": []})
+
+        with patch("httpx.AsyncClient.post", mock_post):
+            await client.chat(messages=[{"role": "user", "content": "ping"}])
+
+        headers = mock_post.call_args[1]["headers"]
+        assert headers["User-Agent"] == "qts-ai-scheduler/1.0"
+        assert headers["x-opencode-session"].startswith("qts-")
+        assert headers["Authorization"] == "Bearer test-key"
+        assert (
+            mock_post.call_args[0][0]
+            == "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        )
+        assert mock_post.call_args[1]["json"]["reasoning_effort"] == "max"
+
+    @pytest.mark.asyncio
+    async def test_plain_endpoint_has_no_go_headers(self):
+        """Non-Go endpoints keep the original header set."""
+        from services.llm_client import LLMClient
+
+        client = LLMClient(api_key="test-key", base_url="https://api.deepseek.com/v1")
+        mock_post = AsyncMock()
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json = MagicMock(return_value={"choices": []})
+
+        with patch("httpx.AsyncClient.post", mock_post):
+            await client.chat(messages=[{"role": "user", "content": "ping"}])
+
+        headers = mock_post.call_args[1]["headers"]
+        assert "x-opencode-session" not in headers
+        assert "User-Agent" not in headers
+        assert "reasoning_effort" not in mock_post.call_args[1]["json"]
+
+    @pytest.mark.asyncio
+    async def test_go_session_stable_and_scoped(self):
+        """Same conversation keeps session id; different conversation gets another."""
+        from services.llm_client import LLMClient
+
+        client = LLMClient(
+            api_key="test-key", base_url="https://opencode.ai/inference/go/openai/v1"
+        )
+        mock_post = AsyncMock()
+        mock_post.return_value.status_code = 200
+        mock_post.return_value.json = MagicMock(return_value={"choices": []})
+
+        with patch("httpx.AsyncClient.post", mock_post):
+            await client.chat(messages=[{"role": "user", "content": "same"}])
+            first = mock_post.call_args[1]["headers"]["x-opencode-session"]
+            await client.chat(messages=[{"role": "user", "content": "same"}])
+            second = mock_post.call_args[1]["headers"]["x-opencode-session"]
+            await client.chat(messages=[{"role": "user", "content": "different"}])
+            third = mock_post.call_args[1]["headers"]["x-opencode-session"]
+
+        assert first == second
+        assert first != third
