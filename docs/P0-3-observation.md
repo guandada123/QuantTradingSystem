@@ -63,11 +63,11 @@ P0-3 事故：主路径 `/tmp/claw_data` 未挂载 → 静默走 fallback → fa
 | 12-17 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:02 启动、13:10:03 退出码 0；双端 1003 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at；摘要新增 valid_signals=1 / no_data_signals=0，来源字段不变） | 上午双路主路命中；09:42:03 启动、09:42:05 退出码 0；双端 1003 B 逐字节一致 |
 | 12-18 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 一致（13:10:03 启动、13:10:05 退出码 0；双端 1375 B 逐字节一致；diff 仅 2×age_seconds 与 generated_at；摘要 buy_signals=1，来源 watchlist） | 上午双路主路命中；09:42:02 启动、09:42:04 退出码 0；双端 1372 B 逐字节一致；首次出现买入信号 002338.SZ 奥普光电（source=watchlist，combo=BUY，realtime={} 空） |
 | 12-21 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 1 | 不一致（13:10:04 启动、13:10:06 退出码 0；双端 9982 B 逐字节一致；13:10 total_stocks=16，因 11:12 盘中部署 `321103b` 修复 optimized_pool 补充，非数据源异常；diff 378 行） | 上午双路主路命中；09:42:02 启动、09:42:04 退出码 0；双端 1774 B 逐字节一致；摘要新增 realtime 可执行性字段（executable 0 / unexecutable 1）；容器 `PAPER_TRADE_ENABLED=true` 模拟盘执行 enabled（planned 0 / filled 0） |
-| 12-22 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 16 | 来源字段一致（13:10:04 启动、13:10:07 退出码 0；双端 9981 B 逐字节一致）；信号明细变动：4 只 SELL↔HOLD 互换（000333→HOLD、600519→HOLD、002049→SELL、600522→SELL），计数不变（buy 0 / sell 6 / hold 10）；unified diff 360 行（实质 318 行：实时价格/盘口、as_of、signal_status、executable、invalid_reasons 等随价重算；仅 age/generated_at 属时间字段） | 上午双路主路命中；09:42:03 启动、09:42:05 退出码 0；双端 9974 B 逐字节一致；total_stocks=16、buy 0 / sell 6 / hold 10、executable 15 / unexecutable 1、realtime_coverage 1.0 |
+| 12-22 | primary / empty / primary_valid / fresh | primary / healthy / primary_valid / stale | 16 | 不一致（来源字段一致；13:10:04 启动、13:10:07 退出码 0；双端 9981 B 逐字节一致；信号明细变动：4 只 SELL↔HOLD 互换（000333→HOLD、600519→HOLD、002049→SELL、600522→SELL），计数不变（buy 0 / sell 6 / hold 10）；unified diff 360 行（实质 318 行：实时价格/盘口、as_of、signal_status、executable、invalid_reasons 等随价重算；仅 age/generated_at 属时间字段）） | 上午双路主路命中；09:42:03 启动、09:42:05 退出码 0；双端 9974 B 逐字节一致；total_stocks=16、buy 0 / sell 6 / hold 10、executable 15 / unexecutable 1、realtime_coverage 1.0 |
 
 ### 首周汇总（2026-12-14 至 12-22，7 个交易日，12-22 18:3x 完成）
 
-**样本**：7 个交易日（12-14、15、16、17、18、21、22）的 09:42 自动首跑各 1 条，共 7 条；缺报 0 天，人工补跑 0 条。13:10 对照 7 次均正常运行（退出码 0、双端逐字节一致），其中 12-21 13:10 因盘中部署 `321103b` 出现股票池 1→16 的扩容，两路 `claw_sources` 字段不变。
+**样本**：7 个交易日（12-14、15、16、17、18、21、22）的 09:42 自动首跑各 1 条，共 7 条；缺报 0 天，人工补跑 0 条。13:10 对照 7 次均正常运行（退出码 0、双端逐字节一致）；其中 12-21 13:10 因盘中部署 `321103b` 出现股票池 1→16 的扩容，12-22 13:10 因实时价格重算出现 4 只 SELL↔HOLD 互换（计数不变）——两日两路 `claw_sources` 字段不变，按口径在同行 13:10 栏记「不一致」而非新增样本。
 
 | 路径（09:42） | 主路命中 | 回退 | 不可用 | 合法空 | 可评数 N | 缺报/不可评 |
 |---|---|---|---|---|---|---|
