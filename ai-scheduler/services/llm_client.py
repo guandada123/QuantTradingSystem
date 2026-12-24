@@ -37,7 +37,8 @@ class LLMClient:
         self.api_key = api_key or settings.DEEPSEEK_API_KEY
         self.base_url = (base_url or settings.DEEPSEEK_BASE_URL).rstrip("/")
         self.model = model or settings.DEEPSEEK_MODEL
-        self.timeout = timeout or settings.AI_TIMEOUT_SECONDS
+        # timeout=0 是合法值（httpx: 立即超时）；只有未传（None）才回落 settings
+        self.timeout = settings.AI_TIMEOUT_SECONDS if timeout is None else timeout
         self._is_opencode_go = "opencode.ai" in self.base_url
 
     def _build_headers(self, messages: list[dict]) -> dict[str, str]:
