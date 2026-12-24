@@ -31,8 +31,6 @@ class Settings(BaseSettings):
     DEEPSEEK_API_KEY: str | None = None
     DEEPSEEK_BASE_URL: str = "https://api.deepseek.com/v1"
     DEEPSEEK_MODEL: str = "deepseek-chat"
-    # OpenCode Go 端点（compose 把 *_MODEL 映射到 DEEPSEEK_MODEL；此字段供直连/审计读取）
-    OPENCODE_GO_MODEL: str = "deepseek-v4.1-flash"
 
     # 下游服务
     STRATEGY_SERVICE_URL: str = "http://strategy-service:8000"
