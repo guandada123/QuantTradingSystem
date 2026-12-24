@@ -48,6 +48,21 @@ class TestLLMClientInit:
         client = LLMClient(api_key="key", base_url="https://api.deepseek.com/v1")
         assert client.timeout == settings.AI_TIMEOUT_SECONDS == 120
 
+    def test_explicit_zero_timeout_is_kept(self):
+        """显式传 timeout=0 时保留 0（httpx: 立即超时），不被 or 吞掉回落到 120"""
+        from services.llm_client import LLMClient
+
+        client = LLMClient(api_key="key", base_url="https://api.deepseek.com/v1", timeout=0)
+        assert client.timeout == 0
+
+    def test_explicit_none_timeout_falls_back(self):
+        """显式传 timeout=None 与不传等价：回落 settings.AI_TIMEOUT_SECONDS"""
+        from core.config import settings
+        from services.llm_client import LLMClient
+
+        client = LLMClient(api_key="key", base_url="https://api.deepseek.com/v1", timeout=None)
+        assert client.timeout == settings.AI_TIMEOUT_SECONDS == 120
+
 
 class TestLLMClientChat:
     """LLMClient.chat() 测试"""
