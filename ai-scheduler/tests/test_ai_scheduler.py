@@ -422,7 +422,7 @@ class TestConfiguration:
         assert settings.HEALTH_CHECK_INTERVAL == 300
         assert settings.SCAN_INTERVAL_MINUTES == 30
         assert settings.MAX_CANDIDATES == 100
-        assert settings.AI_TIMEOUT_SECONDS == 30
+        assert settings.AI_TIMEOUT_SECONDS == 120
         assert settings.DEBUG is False
 
     def test_default_urls(self):
