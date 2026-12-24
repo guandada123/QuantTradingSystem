@@ -143,7 +143,7 @@ class TestSettingsDefaults:
         from core.config import Settings
 
         s = Settings()
-        assert s.AI_TIMEOUT_SECONDS == 30
+        assert s.AI_TIMEOUT_SECONDS == 120
 
 
 class TestOptionalFields:

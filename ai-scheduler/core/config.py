@@ -49,7 +49,8 @@ class Settings(BaseSettings):
     # 调度参数
     SCAN_INTERVAL_MINUTES: int = 30
     MAX_CANDIDATES: int = 100
-    AI_TIMEOUT_SECONDS: int = 30
+    # 2026-12-24: OpenCode Go 推理档（reasoning_effort=max）实测 24-44s，30s 会超时 → 提到 120s
+    AI_TIMEOUT_SECONDS: int = 120
 
 
 settings = Settings()

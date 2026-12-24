@@ -32,7 +32,7 @@ class LLMClient:
         api_key: str | None = None,
         base_url: str | None = None,
         model: str | None = None,
-        timeout: int = 30,
+        timeout: int | None = None,
     ):
         self.api_key = api_key or settings.DEEPSEEK_API_KEY
         self.base_url = (base_url or settings.DEEPSEEK_BASE_URL).rstrip("/")
