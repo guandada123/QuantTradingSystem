@@ -410,7 +410,7 @@ config:
 
   # AI 预算
   aiBudgetTotal: "500"
-  aiTimeoutSeconds: "30"
+  aiTimeoutSeconds: "120"
 
   # 熔断器
   cbConsecutiveLosses: "3"

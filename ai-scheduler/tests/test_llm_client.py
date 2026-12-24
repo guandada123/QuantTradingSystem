@@ -36,6 +36,18 @@ class TestLLMClientInit:
         )
         assert client.base_url == "https://api.deepseek.com/v1"
 
+    def test_default_timeout_falls_back_to_settings(self):
+        """不传 timeout 时回落 settings.AI_TIMEOUT_SECONDS（2026-12-24: 30->120）
+
+        回归点：形参默认值曾是 30（真值），`timeout or settings.AI_TIMEOUT_SECONDS`
+        永远取 30，settings 的 120 白改；改为 None 后才回落到 settings。
+        """
+        from core.config import settings
+        from services.llm_client import LLMClient
+
+        client = LLMClient(api_key="key", base_url="https://api.deepseek.com/v1")
+        assert client.timeout == settings.AI_TIMEOUT_SECONDS == 120
+
 
 class TestLLMClientChat:
     """LLMClient.chat() 测试"""
