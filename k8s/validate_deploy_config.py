@@ -10,7 +10,7 @@ B. 微服务 Deployment 的 `envFrom` 必须同时包含
    `configMapRef: quant-config` 与 `secretRef: quant-secrets`；
 C. Secret `quant-secrets` 必须声明
    `JWT_SECRET_KEY` / `API_KEYS` / `STRATEGY_SERVICE_API_KEY`；
-D. ConfigMap `quant-config` 必须存在且 `AUTO_EXECUTE_SIGNALS="false"`；
+D. ConfigMap `quant-config` 必须存在且 `AUTO_EXECUTE_SIGNALS="false"`，`AI_TIMEOUT_SECONDS="120"`（对齐 ai-scheduler 代码默认 OpenCode Go 推理档 120s）；
 E. 渲染后的 `ENVIRONMENT` 与目标环境（dev/prod）一致；
 F. Chart 的 home/sources 指向 `guandada123/QuantTradingSystem`。
 
@@ -39,6 +39,7 @@ APP_SERVICES = ("strategy-service", "execution-service", "ai-scheduler", "dashbo
 MICROSERVICES = ("strategy-service", "execution-service", "ai-scheduler")
 REQUIRED_SECRET_KEYS = ("JWT_SECRET_KEY", "API_KEYS", "STRATEGY_SERVICE_API_KEY")
 EXPECTED_TIMEZONE = "Asia/Shanghai"
+EXPECTED_AI_TIMEOUT_SECONDS = "120"
 ALLOWED_TAG_RE = re.compile(r"^(?:0\.3\.\d+|[0-9a-f]{7,40})$")
 STATIC_MANIFEST_NAMES = (
     "strategy-service.yaml",
@@ -197,6 +198,13 @@ def validate_rendered_docs(
             f"[{label}] ConfigMap quant-config AUTO_EXECUTE_SIGNALS="
             f"{config_data.get('AUTO_EXECUTE_SIGNALS')!r}，期望 'false'"
         )
+    if "AI_TIMEOUT_SECONDS" not in config_data:
+        errors.append(f"[{label}] ConfigMap quant-config 缺少 AI_TIMEOUT_SECONDS")
+    elif str(config_data.get("AI_TIMEOUT_SECONDS")) != EXPECTED_AI_TIMEOUT_SECONDS:
+        errors.append(
+            f"[{label}] ConfigMap quant-config AI_TIMEOUT_SECONDS="
+            f"{config_data.get('AI_TIMEOUT_SECONDS')!r}，期望 {EXPECTED_AI_TIMEOUT_SECONDS!r}"
+        )
     return errors
 
 
@@ -247,7 +255,10 @@ def _baseline_docs(environment: str = "prod") -> list[dict[str, Any]]:
             "apiVersion": "v1",
             "kind": "ConfigMap",
             "metadata": {"name": "quant-config"},
-            "data": {"AUTO_EXECUTE_SIGNALS": "false"},
+            "data": {
+                "AUTO_EXECUTE_SIGNALS": "false",
+                "AI_TIMEOUT_SECONDS": EXPECTED_AI_TIMEOUT_SECONDS,
+            },
         },
         {
             "apiVersion": "v1",
@@ -395,6 +406,11 @@ def run_self_test() -> list[str]:
         "auto_execute_not_false",
         "AUTO_EXECUTE_SIGNALS",
         lambda d: _configmap_doc(d)["data"].update({"AUTO_EXECUTE_SIGNALS": "true"}),
+    )
+    case(
+        "ai_timeout_not_120",
+        "AI_TIMEOUT_SECONDS",
+        lambda d: _configmap_doc(d)["data"].update({"AI_TIMEOUT_SECONDS": "30"}),
     )
     case(
         "missing_configmap",
