@@ -1461,3 +1461,40 @@ class TestWalkForwardWindowParamGuard:
                     raise AssertionError(f"{field}={v} 应被拒绝")
                 except ValueError:
                     pass
+
+
+def test_walk_forward_skips_exploded_overfit_ratio(monkeypatch):
+    """2026-12-25：train_sharpe 近 0 的窗口不纳入 overfit_ratio（比值爆炸防护）
+
+    场景：train_sharpe=0.004（< 0.05 下限）→ 该窗口 ratio 不算；
+    若所有窗口都被跳过 → overfit_ratio=0.0（而非 75 这类爆炸值）。
+    """
+    from services.backtest_engine_v2 import BacktestConfig, BacktestResult, EnhancedBacktestEngine
+
+    bars = [
+        {
+            "trade_date": f"2024{(i // 28) + 1:02d}{(i % 28) + 1:02d}",
+            "open": 10.0,
+            "close": 10.0 + (i % 5) * 0.1,
+            "high": 10.5,
+            "low": 9.5,
+            "vol": 1_000_000,
+        }
+        for i in range(60)
+    ]
+    cfg = BacktestConfig(ts_codes=["000001.SZ"], strategies=["ma-cross"], initial_cash=100000.0)
+    eng = EnhancedBacktestEngine(cfg)
+
+    # 训练期网格搜索返回极小 train_sharpe（0.004）；测试期返回正常 test_sharpe=0.3
+    monkeypatch.setattr(eng, "_grid_search", lambda *a, **k: ({"ma_fast": 5, "ma_slow": 20}, 0.004))
+    monkeypatch.setattr(
+        eng,
+        "_run_single",
+        lambda *a, **k: BacktestResult(sharpe_ratio=0.3, total_return=0.01),
+    )
+    monkeypatch.setattr(eng, "fetch_market_data", lambda *a, **k: bars)
+
+    wf = eng.walk_forward("000001.SZ", "ma-cross", train_days=20, test_days=5, step_days=10)
+    assert wf.get("windows"), "用例需至少 1 个窗口"
+    # 全部窗口 train_sharpe=0.004 < 0.05 → 全部跳过 → overfit_ratio=0.0（不是 75）
+    assert wf["overfit_ratio"] == 0.0

@@ -14,6 +14,10 @@ from .models import BacktestConfig, BacktestResult
 
 logger = get_logger("services.backtest_engine_v2")
 
+# Walk-Forward 过拟合比率的「分母下限」（2026-12-25）：
+# train_sharpe 绝对值小于此值时 test/train 比值会爆炸（实测 73.59/88.75），该窗口 ratio 不纳入均值。
+_WF_MIN_TRAIN_SHARPE: float = 0.05
+
 
 class _WalkForwardMixin(_BacktestEngineContract):
     """Walk-Forward 验证与网格搜索"""
@@ -166,9 +170,15 @@ class _WalkForwardMixin(_BacktestEngineContract):
             overall_window_count = len(used)
 
             # 过拟合比率
+            # 2026-12-25 修复（审计遗留 · 比值爆炸）：train_sharpe 趋近 0 时
+            # test_sharpe / train_sharpe 会飙到几十上百（实测 ratio=73.59 / 88.75），
+            # 表示「训练期本来就没优势」而非「样本外保持得好」→ 该窗口的 ratio 无意义。
+            # 用 |train_sharpe| < EPS 跳过；全部窗口被跳过 → ratios 空 → overfit_ratio=0.0
+            # （0.0 < WF_MIN_OVERFIT_RATIO 0.5 → 判不可信，安全侧）。
+            # eps 取 0.05：2026-12-25 实测 230 个训练夏普中 |x|<0.05 有 12 个（5.2%）。
             ratios = []
             for w in windows:
-                if w["train_sharpe"] != 0:
+                if abs(w["train_sharpe"]) >= _WF_MIN_TRAIN_SHARPE:
                     ratios.append(w["test_sharpe"] / w["train_sharpe"])
             overfit_ratio = sum(ratios) / len(ratios) if ratios else 0.0
         else:
