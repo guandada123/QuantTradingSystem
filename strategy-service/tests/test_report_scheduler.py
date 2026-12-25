@@ -509,7 +509,7 @@ class TestJobStockInsightMainboard:
         mock_alert.enabled = True
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -536,7 +536,7 @@ class TestJobStockInsightMainboard:
         mock_engine.scan_mainboard.return_value = None
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -565,7 +565,7 @@ class TestJobStockInsightMainboard:
         mock_alert.send_alert.side_effect = RuntimeError("飞书失败")
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -592,7 +592,7 @@ class TestJobStockInsightMainboard:
         mock_alert.enabled = True
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -616,7 +616,7 @@ class TestJobStockInsightMainboard:
         mock_engine.scan_mainboard.side_effect = ValueError("扫描失败")
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -678,7 +678,7 @@ class TestJobStockInsightRational:
         mock_alert.enabled = True
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -710,7 +710,7 @@ class TestJobStockInsightRational:
         mock_engine.scan_rational.return_value = None
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -733,7 +733,7 @@ class TestJobStockInsightRational:
         mock_engine.scan_rational.return_value = []
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
@@ -756,7 +756,7 @@ class TestJobStockInsightRational:
         mock_engine.scan_rational.side_effect = ValueError("理性扫描失败")
 
         mock_settings = MagicMock(
-            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock"
+            FEISHU_WEBHOOK="https://webhook.example.com", TUSHARE_TOKEN="mock_token"
         )
 
         with (
