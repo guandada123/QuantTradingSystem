@@ -132,40 +132,47 @@ class _FormattingMixin(_ReportServiceContract):
             )
         )
 
+        # 2026-12-25：自定义机器人 webhook 同样支持卡片 JSON 2.0（官方
+        # 「使用自定义机器人发送飞书卡片」示例即 schema 2.0 + body.elements）。
+        # 2.0 下无 note/top-level elements：免责声明改灰色 markdown；config.summary
+        # 作会话预览（发送前 send_backtest_report 会把它同步为最终标题）。
+        card_title = f"🔬 QuantTradingSystem {report_label}"
         card = {
             "msg_type": "interactive",
             "card": {
+                "schema": "2.0",
+                "config": {
+                    "update_multi": True,
+                    "summary": {"content": card_title},
+                },
                 "header": {
-                    "title": {
-                        "tag": "plain_text",
-                        "content": f"🔬 QuantTradingSystem {report_label}",
-                    },
+                    "title": {"tag": "plain_text", "content": card_title},
                     "template": "blue",
                 },
-                "elements": [
-                    {
-                        "tag": "markdown",
-                        "content": f"**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
-                        f"**回测总数**: {summary['total_backtests']} | "
-                        f"**平均夏普**: {summary['avg_sharpe']} | "
-                        f"**正收益占比**: {summary['positive_strategies']}/{summary['total_backtests']}\n"
-                        f"**Walk-Forward 验证**: Top {summary.get('wf_candidates', 0)} 候选，通过 {summary.get('wf_passed', 0)} 个",
-                    },
-                    {"tag": "hr"},
-                    {"tag": "markdown", "content": "**🏆 策略 Top5**\n" + "\n".join(rank_lines)},
-                    {"tag": "hr"},
-                    {"tag": "markdown", "content": ranking_content},
-                    {"tag": "hr"},
-                    {
-                        "tag": "note",
-                        "elements": [
-                            {
-                                "tag": "plain_text",
-                                "content": "⚠️ 仅供学习研究，不构成投资建议 · 由 QuantTradingSystem 自动生成",
-                            }
-                        ],
-                    },
-                ],
+                "body": {
+                    "elements": [
+                        {
+                            "tag": "markdown",
+                            "content": f"**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
+                            f"**回测总数**: {summary['total_backtests']} | "
+                            f"**平均夏普**: {summary['avg_sharpe']} | "
+                            f"**正收益占比**: {summary['positive_strategies']}/{summary['total_backtests']}\n"
+                            f"**Walk-Forward 验证**: Top {summary.get('wf_candidates', 0)} 候选，通过 {summary.get('wf_passed', 0)} 个",
+                        },
+                        {"tag": "hr"},
+                        {
+                            "tag": "markdown",
+                            "content": "**🏆 策略 Top5**\n" + "\n".join(rank_lines),
+                        },
+                        {"tag": "hr"},
+                        {"tag": "markdown", "content": ranking_content},
+                        {"tag": "hr"},
+                        {
+                            "tag": "markdown",
+                            "content": "<font color='grey'>⚠️ 仅供学习研究，不构成投资建议 · 由 QuantTradingSystem 自动生成</font>",
+                        },
+                    ],
+                },
             },
         }
         return card

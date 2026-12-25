@@ -178,9 +178,12 @@ class FeishuAlertService:
 
         # 添加报告类型标签
         label_map = {"daily": "日报", "weekly": "周报", "monthly": "月报"}
-        card["card"]["header"]["title"]["content"] = (
-            f"🔬 回测{label_map.get(report_type, '报告')} · {report.get('report_date', '')}"
-        )
+        title = f"🔬 回测{label_map.get(report_type, '报告')} · {report.get('report_date', '')}"
+        card["card"]["header"]["title"]["content"] = title
+        # 2026-12-25：2.0 卡片用 config.summary 作会话预览，与最终标题保持一致
+        summary = card["card"].get("config", {}).get("summary")
+        if isinstance(summary, dict):
+            summary["content"] = title
 
         return await self._send_card(card)
 
@@ -195,17 +198,20 @@ class FeishuAlertService:
             "sign": "",  # 签名需另行配置
             **card,
         }
-        # 追加 trace_id 到 note 元素
-        if "card" in payload and "elements" in payload["card"]:
-            payload["card"]["elements"].append(
+        footer_text = f"🕐 {timestamp}{trace_tag} ｜ QuantTradingSystem"
+        inner = payload.get("card")
+        if isinstance(inner, dict) and inner.get("schema") == "2.0":
+            # 2026-12-25：卡片 JSON 2.0 无 note、顶层 elements → 页脚用灰色 markdown
+            # 追加到 body.elements（1.0 卡片分支保持原样，向后兼容）
+            body = inner.setdefault("body", {})
+            body.setdefault("elements", []).append(
+                {"tag": "markdown", "content": f"<font color='grey'>{footer_text}</font>"}
+            )
+        elif isinstance(inner, dict) and "elements" in inner:
+            inner["elements"].append(
                 {
                     "tag": "note",
-                    "elements": [
-                        {
-                            "tag": "plain_text",
-                            "content": f"🕐 {timestamp}{trace_tag} ｜ QuantTradingSystem",
-                        }
-                    ],
+                    "elements": [{"tag": "plain_text", "content": footer_text}],
                 }
             )
 
