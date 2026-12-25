@@ -110,6 +110,28 @@ class _FormattingMixin(_ReportServiceContract):
                 wf_tag = f" ⚠️样本外不稳(稳{s['stability']}%)"
             stock_lines.append(f"• {label} → **{s['best_strategy']}** (夏普 {s['sharpe']}{wf_tag})")
 
+        # 2026-12-25：Top5 与「股票综合排名」前 5 常是同一批标的（同序/同策略同夏普）
+        # → 同一张卡里两段复读。同集时第二段只留一行指引，省 5 行；不同则照常两段都列。
+        top_keys = {
+            (str(s.get("ts_code", "")), str(s.get("strategy", ""))) for s in top_strategies[:5]
+        }
+        rank_keys = (
+            {
+                (str(s.get("ts_code", "")), str(s.get("best_strategy", "")))
+                for s in stock_ranking[:5]
+            }
+            if stock_ranking
+            else set()
+        )
+        duplicate_ranking = bool(stock_lines) and top_keys == rank_keys
+        ranking_content = (
+            "**📈 股票综合排名**：与上方 Top5 为同一批标的（策略/夏普一致），不重复列出"
+            if duplicate_ranking
+            else (
+                "**📈 股票综合排名**\n" + "\n".join(stock_lines) if stock_lines else "暂无排名数据"
+            )
+        )
+
         card = {
             "msg_type": "interactive",
             "card": {
@@ -132,12 +154,7 @@ class _FormattingMixin(_ReportServiceContract):
                     {"tag": "hr"},
                     {"tag": "markdown", "content": "**🏆 策略 Top5**\n" + "\n".join(rank_lines)},
                     {"tag": "hr"},
-                    {
-                        "tag": "markdown",
-                        "content": "**📈 股票综合排名**\n" + "\n".join(stock_lines)
-                        if stock_lines
-                        else "暂无排名数据",
-                    },
+                    {"tag": "markdown", "content": ranking_content},
                     {"tag": "hr"},
                     {
                         "tag": "note",
