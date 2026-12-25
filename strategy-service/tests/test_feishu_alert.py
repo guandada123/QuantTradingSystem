@@ -119,7 +119,7 @@ class TestSendAlert:
         # 验证卡片结构
         card = kwargs["json"]
         assert card["msg_type"] == "interactive"
-        assert card["card"]["header"]["title"]["content"] == "🔔 止损触发: 止损触发"
+        assert card["card"]["header"]["title"]["content"] == "🔔 止损触发：止损触发"
         assert card["card"]["header"]["template"] == "red"  # CRITICAL → red
 
     @pytest.mark.asyncio

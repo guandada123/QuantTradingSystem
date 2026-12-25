@@ -97,13 +97,13 @@ async def _job_daily_signal_summary():
             if yesterday_total
             else "昨日无高置信信号"
         )
+        # 2026-12-25：字段统一全角冒号；「数据详情」不再重复这四项，只列需追加的明细
         summary_content = (
-            f"**日期**: {today_str}\n"
-            f"**信号总数**: {total_count}\n"
-            f"**买入信号**: {buy_count} | **卖出信号**: {sell_count} | **观望**: {hold_count}\n"
-            f"**高置信度(>70%)**: {high_conf_count}\n"
-            f"**已执行订单**: {executed_count}\n"
-            f"**未执行**: {total_count - executed_count}\n"
+            f"**日期**：{today_str}\n"
+            f"**信号总数**：{total_count}\n"
+            f"**买入信号**：{buy_count} ｜ **卖出信号**：{sell_count} ｜ **观望**：{hold_count}\n"
+            f"**高置信度(>70%)**：{high_conf_count}\n"
+            f"**已执行订单**：{executed_count} ｜ **未执行**：{total_count - executed_count}\n"
             f"**{hit_text}**\n\n"
         )
 
@@ -130,11 +130,8 @@ async def _job_daily_signal_summary():
                     level=AlertLevel.INFO,
                     title=f"每日信号汇总 ({today})",
                     content=summary_content,
-                    data={
-                        "总信号数": str(total_count),
-                        "已执行": str(executed_count),
-                        "高置信度": str(high_conf_count),
-                    },
+                    # 2026-12-25：正文已含总数/已执行/高置信度，data 留空避免「数据详情」整块复读
+                    data=None,
                 )
                 if pushed:
                     logger.info("[ReportScheduler] 每日信号汇总已推送飞书")

@@ -126,11 +126,9 @@ async def ai_review():
                     level=AlertLevel.INFO,
                     title=f"AI 每日复盘 ({date.today().isoformat()})",
                     content=response.content[:3000],  # 飞书卡片长度限制
-                    data={
-                        "tokens_in": str(response.input_tokens),
-                        "tokens_out": str(response.output_tokens),
-                        "cost": str(round(response.cost, 4)) if response.cost else "0",
-                    },
+                    # data 不含 tokens/cost：模型用量属内部成本明细，不进群卡片
+                    # （仍写日志与 qts_ai_review.json 供成本台账使用）
+                    data=None,
                 )
             # v2: 同时写入共享文件供 Claw 晚报引用
             try:

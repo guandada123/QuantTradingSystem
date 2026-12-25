@@ -176,7 +176,9 @@ class TestJobDailySignalSummary:
         mock_alert.send_alert.assert_awaited_once()
         call_args = mock_alert.send_alert.call_args.kwargs
         assert "每日信号汇总" in call_args["title"]
-        assert "3" in call_args["data"]["总信号数"]
+        assert "**信号总数**：3" in call_args["content"]
+        # 2026-12-25：正文已含计数，data 不再重复（此前后端「数据详情」整块复读四项）
+        assert call_args.get("data") is None
 
     @pytest.mark.asyncio
     async def test_no_signals(self):

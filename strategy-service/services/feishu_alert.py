@@ -59,13 +59,13 @@ class FeishuAlertService:
         }
 
         tid = trace_id_var.get()
-        trace_tag = f" | [trace_id: {tid[:8]}]" if tid else ""
+        trace_tag = f" ｜ [trace_id: {tid[:8]}]" if tid else ""
 
         card: dict[str, Any] = {
             "msg_type": "interactive",
             "card": {
                 "header": {
-                    "title": {"tag": "plain_text", "content": f"🔔 {alert_type.value}: {title}"},
+                    "title": {"tag": "plain_text", "content": f"🔔 {alert_type.value}：{title}"},
                     "template": level_colors.get(level, "blue"),
                 },
                 "elements": [
@@ -76,7 +76,7 @@ class FeishuAlertService:
                         "elements": [
                             {
                                 "tag": "plain_text",
-                                "content": f"🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{trace_tag} | QuantTradingSystem",
+                                "content": f"🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{trace_tag} ｜ QuantTradingSystem",
                             }
                         ],
                     },
@@ -187,7 +187,7 @@ class FeishuAlertService:
     async def _send_card(self, card: dict) -> bool:
         """发送飞书交互式卡片；返回飞书业务层是否确认成功（fail-closed）"""
         tid = trace_id_var.get()
-        trace_tag = f" | [trace_id: {tid[:8]}]" if tid else ""
+        trace_tag = f" ｜ [trace_id: {tid[:8]}]" if tid else ""
 
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         payload = {
@@ -203,7 +203,7 @@ class FeishuAlertService:
                     "elements": [
                         {
                             "tag": "plain_text",
-                            "content": f"🕐 {timestamp}{trace_tag} | QuantTradingSystem",
+                            "content": f"🕐 {timestamp}{trace_tag} ｜ QuantTradingSystem",
                         }
                     ],
                 }
