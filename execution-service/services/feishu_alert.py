@@ -54,7 +54,13 @@ class FeishuAlertService:
         return False
 
     async def _send_card(
-        self, header_title: str, level: AlertLevel, elements: list, alert_key: str
+        self,
+        header_title: str,
+        level: AlertLevel,
+        elements: list,
+        alert_key: str,
+        *,
+        show_time_in_footer: bool = True,
     ) -> bool:
         """发送飞书交互式卡片消息"""
         if not self.enabled:
@@ -65,7 +71,15 @@ class FeishuAlertService:
             return False
 
         tid = trace_id_var.get()
-        trace_tag = f" | [trace_id: {tid[:8]}]" if tid else ""
+        trace_tag = f" ｜ [trace_id: {tid[:8]}]" if tid else ""
+        # 2026-12-25：页脚时间只在正文没有「时间」字段时展示，避免同一条卡片两处同一时间；
+        # 分隔符由 ASCII | 统一为全角 ｜。
+        footer = "🕐 " if show_time_in_footer else ""
+        if show_time_in_footer:
+            footer += datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        else:
+            footer += "ExecutionService"
+        footer += f"{trace_tag} ｜ ExecutionService" if show_time_in_footer else trace_tag
 
         card = {
             "msg_type": "interactive",
@@ -83,7 +97,7 @@ class FeishuAlertService:
                         "elements": [
                             {
                                 "tag": "plain_text",
-                                "content": f"🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{trace_tag} | ExecutionService",
+                                "content": footer,
                             }
                         ],
                     },
@@ -156,7 +170,7 @@ class FeishuAlertService:
         account_tag = "【模拟盘】" if order_info.get("account_id") == "SIM_001" else ""
 
         label = fmt_stock(ts_code)
-        title = f"⚠ {account_tag}订单被拒绝：{direction} {label}"
+        title = f"⚠️ {account_tag}订单被拒绝：{direction} {label}"
         elements = [
             {
                 "tag": "markdown",
@@ -207,11 +221,11 @@ class FeishuAlertService:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**股票**: {ts_code}\n"
+                    f"**股票**: {label}\n"
                     f"**告警类型**: {alert_type}\n"
                     f"**成本价**: ¥{cost_price:.2f}\n"
                     f"**当前价**: ¥{current_price:.2f}\n"
-                    f"**盈亏比**: {pnl_ratio:+.1f}%\n"
+                    f"**盈亏率**: {pnl_ratio:+.1f}%\n"
                     f"**持仓量**: {position_info.get('quantity', 0)}股"
                 ),
             }
@@ -270,7 +284,13 @@ class FeishuAlertService:
             }
         ]
 
-        return await self._send_card(title, AlertLevel.INFO, elements, f"lifecycle:{service_name}")
+        return await self._send_card(
+            title,
+            AlertLevel.INFO,
+            elements,
+            f"lifecycle:{service_name}",
+            show_time_in_footer=False,
+        )
 
     # ─── 系统异常 ─────────────────────────────────────────────────
 
@@ -289,7 +309,11 @@ class FeishuAlertService:
         ]
 
         return await self._send_card(
-            title, AlertLevel.CRITICAL, elements, f"system_error:{service_name}"
+            title,
+            AlertLevel.CRITICAL,
+            elements,
+            f"system_error:{service_name}",
+            show_time_in_footer=False,
         )
 
 
