@@ -170,3 +170,31 @@ docker exec quant-strategy sh -c 'cd /app && python scripts/evaluate_stock_param
   `stock-params-reopt-20261219.json`、`stock-params-reopt-20261219.md`
 - 验证：`--from-db` 在 `quant-strategy` 容器内全量实跑，与本地 `--bars-json`
   48 格结果逐字段一致（mismatch=0）；重优化评估两边 summary 完全一致。
+
+## 7. 2026-12-25 补记：2025 数据回补后窗口扩至 2023–2025
+
+12-21 已用 Claw `qts_daily_backfill.py` 回补 2025 年 `daily_quote`（1,105,681 行 / 4,613 只）。
+本文第 1 节「2025 年只有 5 个代码有行」的前提已不成立，2026-12-25 用同一脚本、同一 4 标的 × 12 策略、
+同一默认参数与成本口径，把窗口从 `2023-01-01..2024-12-31` 扩到 **`2023-01-01..2025-12-31`**
+（727 根日线 / 标的，原 484 根），并重跑旧 rev 对比：
+
+```bash
+python strategy-service/scripts/recompute_backtest_baseline.py --bars-json bars_2025.json \
+  --legacy-rev fe1aff5 --legacy-rev 0000db7 \
+  --start-date 20230101 --end-date 20251231 \
+  --output backtest-recompute-2023-2025.json --markdown-output backtest-recompute-2023-2025.md
+```
+
+**结果（48 格全部有数据、全部产生成交）：**
+
+| 对比 | 可比格 | 收益变化格 | 成交笔数变化格 | 平均 \|Δ收益\| |
+|---|---|---|---|---|
+| `fe1aff5` → 2.1（全部修复） | 48 | 48 | 12 | 0.01936 |
+| `0000db7` → 2.1（仅 A2/A3 段） | 48 | 48 | 4 | 0.014549 |
+
+- 当前 2.1 基线：48 格中 **22 格正收益**，平均 `total_return = -0.014802`（样本内机械重算，不代表未来）。
+- 结论不变：**这是「口径修复前后」的机械差异**，不是盈利承诺；不得外推为「策略盈利/必亏」。
+- 工作区产物：`.quant-desk/artifacts/backtest-recompute-2023-2025-20261225.json`、`backtest-recompute-2023-2025-20261225.md`
+- 数据源：容器内 `daily_quote` 只读导出 → `/tmp/qts_bars_2025.json`（4 标的 × 727/725 根）→ 本地 `--bars-json` 跑（本地 venv 无 psycopg2，故 `--from-db` 在容器内跑；容器内无 git，故 legacy 对比在本地跑）。
+
+**同日脚本修正**（`fix/recompute-2025-window`）：`_LIMITATIONS` 第 1 条由「2025 年仅有 5 个代码有行，窗口选 2023–2024」改为「2026-12-21 已回补 2025 数据（1,105,681 行 / 4,613 只），窗口可选 2023–2025」；`DEFAULT_END_DATE` 由 `20241231` 改为 `20251231`。

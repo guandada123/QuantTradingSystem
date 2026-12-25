@@ -67,7 +67,7 @@ DEFAULT_STRATEGIES = (
     "combo-vwm-bbr",
 )
 DEFAULT_START_DATE = "20230101"
-DEFAULT_END_DATE = "20241231"
+DEFAULT_END_DATE = "20251231"
 DEFAULT_INITIAL_CASH = 1_000_000.0
 LEGACY_TIMEOUT_SECONDS = 600
 
@@ -83,7 +83,7 @@ _METRIC_KEYS = (
 
 _LIMITATIONS = [
     "数据来自本地 quant_trading.daily_quote（只读 SELECT；未做额外复权处理）；"
-    "该表 2025 年仅有 5 个代码有行，故窗口选 2023-01-01..2024-12-31。",
+    "2026-12-21 已回补 2025 年数据（1,105,681 行 / 4,613 只），故窗口可选 2023-01-01..2025-12-31。",
     "旧引擎由 git archive <rev> 提取到临时目录隔离运行，与当前引擎共用同一份 bars、"
     "同一组策略默认参数（strategy_params={策略:{}}，不注入个股参数）；"
     "因此差异只来自引擎/指标口径，不来自数据源或个股参数。",
