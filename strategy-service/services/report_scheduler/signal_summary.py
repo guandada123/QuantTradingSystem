@@ -128,7 +128,7 @@ async def _job_daily_signal_summary():
                 pushed = await alert.send_alert(
                     alert_type=AlertType.SIGNAL,
                     level=AlertLevel.INFO,
-                    title=f"每日信号汇总 ({today})",
+                    title=f"每日信号汇总（{today}）",
                     content=summary_content,
                     # 2026-12-25：正文已含总数/已执行/高置信度，data 留空避免「数据详情」整块复读
                     data=None,

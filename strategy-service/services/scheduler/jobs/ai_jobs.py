@@ -124,7 +124,7 @@ async def ai_review():
                 await alert.send_alert(
                     alert_type=AlertType.SIGNAL,
                     level=AlertLevel.INFO,
-                    title=f"AI 每日复盘 ({date.today().isoformat()})",
+                    title=f"AI 每日复盘（{date.today().isoformat()}）",
                     content=response.content[:3000],  # 飞书卡片长度限制
                     # data 不含 tokens/cost：模型用量属内部成本明细，不进群卡片
                     # （仍写日志与 qts_ai_review.json 供成本台账使用）
