@@ -232,3 +232,25 @@ async def test_main_raises_when_webhook_rejects(isolated, monkeypatch):
     monkeypatch.setattr(fdr.FeishuDailyReport, "send", _fail_send)
     with pytest.raises(RuntimeError, match="飞书日报推送失败"):
         await fdr.main()
+
+
+def test_build_card_is_schema_2_0():
+    class _Logger:
+        def daily_summary(self):
+            return {
+                "buys": 0,
+                "total_buy_amount": 0,
+                "sells": 0,
+                "total_sell_amount": 0,
+                "pending_reviews": 0,
+            }
+
+    card = fdr.FeishuDailyReport(checker=None, logger=_Logger()).build_card([])
+    assert card["schema"] == "2.0"
+    assert card["config"]["update_multi"] is True
+    assert card["config"]["summary"]["content"] == card["header"]["title"]["content"]
+    assert "elements" not in card
+    assert "note" not in card
+    els = card["body"]["elements"]
+    assert all(e["tag"] in ("markdown", "hr") for e in els)
+    assert els[-1]["content"].startswith("<font color='grey'>")

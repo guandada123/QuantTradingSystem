@@ -59,32 +59,29 @@ class HealthAlertService:
         tid = trace_id_var.get()
         trace_note = f" | [trace_id: {tid[:8]}]" if tid else ""
 
+        # 2026-12-26：迁卡片 JSON 2.0（div/lark_md → markdown；note → 灰色 markdown）
         card = {
             "msg_type": "interactive",
             "card": {
-                "config": {"wide_screen_mode": True},
+                "schema": "2.0",
+                "config": {"update_multi": True, "summary": {"content": title}},
                 "header": {
                     "title": {"tag": "plain_text", "content": title},
                     "template": template,
                 },
-                "elements": [
-                    {
-                        "tag": "div",
-                        "text": {"tag": "lark_md", "content": content},
-                    },
-                    {
-                        "tag": "hr",
-                    },
-                    {
-                        "tag": "note",
-                        "elements": [
-                            {
-                                "tag": "plain_text",
-                                "content": f"🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{trace_note}",
-                            }
-                        ],
-                    },
-                ],
+                "body": {
+                    "elements": [
+                        {"tag": "markdown", "content": content},
+                        {"tag": "hr"},
+                        {
+                            "tag": "markdown",
+                            "content": (
+                                f"<font color='grey'>🕐 "
+                                f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{trace_note}</font>"
+                            ),
+                        },
+                    ]
+                },
             },
         }
 
@@ -143,30 +140,27 @@ class HealthAlertService:
         trace_note = f" | [trace_id: {tid[:8]}]" if tid else ""
 
         content = f"**服务名称**: {service_name}\n**恢复时间**: {timestamp}\n\n服务已恢复正常运行。"
-        # 恢复通知用绿色
+        # 恢复通知用绿色（2026-12-26：卡片 JSON 2.0）
+        recover_title = f"✅ 服务恢复: {service_name}"
         card = {
             "msg_type": "interactive",
             "card": {
-                "config": {"wide_screen_mode": True},
+                "schema": "2.0",
+                "config": {"update_multi": True, "summary": {"content": recover_title}},
                 "header": {
-                    "title": {"tag": "plain_text", "content": f"✅ 服务恢复: {service_name}"},
+                    "title": {"tag": "plain_text", "content": recover_title},
                     "template": "green",
                 },
-                "elements": [
-                    {
-                        "tag": "div",
-                        "text": {"tag": "lark_md", "content": content},
-                    },
-                    {
-                        "tag": "hr",
-                    },
-                    {
-                        "tag": "note",
-                        "elements": [
-                            {"tag": "plain_text", "content": f"🕐 {timestamp}{trace_note}"}
-                        ],
-                    },
-                ],
+                "body": {
+                    "elements": [
+                        {"tag": "markdown", "content": content},
+                        {"tag": "hr"},
+                        {
+                            "tag": "markdown",
+                            "content": f"<font color='grey'>🕐 {timestamp}{trace_note}</font>",
+                        },
+                    ]
+                },
             },
         }
 

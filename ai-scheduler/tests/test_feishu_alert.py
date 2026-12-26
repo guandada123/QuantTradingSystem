@@ -97,12 +97,17 @@ class TestSendAlert:
         assert card_data["msg_type"] == "interactive"
         assert card_data["card"]["header"]["title"]["content"] == "服务告警"
         assert card_data["card"]["header"]["template"] == "orange"
-        assert card_data["card"]["config"]["wide_screen_mode"] is True
-        # 验证内容
-        elements = card_data["card"]["elements"]
-        assert len(elements) >= 1
-        assert elements[0]["tag"] in ("div", "hr")
-        # 验证至少有 div 内容
+        # 2026-12-26：迁卡片 JSON 2.0
+        assert card_data["card"]["schema"] == "2.0"
+        assert card_data["card"]["config"]["update_multi"] is True
+        assert card_data["card"]["config"]["summary"]["content"] == "服务告警"
+        assert "elements" not in card_data["card"]
+        elements = card_data["card"]["body"]["elements"]
+        assert len(elements) == 3  # content + hr + grey footer
+        assert elements[0]["tag"] == "markdown"
+        assert elements[-1]["tag"] == "markdown"
+        assert elements[-1]["content"].startswith("<font color='grey'>")
+        assert all(e.get("tag") != "note" for e in elements)
 
     @pytest.mark.asyncio
     async def test_send_alert_default_level_is_info(self, alert_service, mock_httpx_post):
@@ -192,7 +197,7 @@ class TestSendHealthReport:
         # 全部健康 → blue
         assert card_data["card"]["header"]["template"] == "blue"
         assert "系统健康报告" in card_data["card"]["header"]["title"]["content"]
-        content = card_data["card"]["elements"][0]["text"]["content"]
+        content = card_data["card"]["body"]["elements"][0]["content"]
         assert "✅" in content
         assert "正常" in content
         assert "❌" not in content
@@ -211,7 +216,7 @@ class TestSendHealthReport:
         # 部分异常 → orange
         assert card_data["card"]["header"]["template"] == "orange"
         assert "异常报告" in card_data["card"]["header"]["title"]["content"]
-        content = card_data["card"]["elements"][0]["text"]["content"]
+        content = card_data["card"]["body"]["elements"][0]["content"]
         assert "❌" in content
         assert "✅" in content
 
@@ -231,7 +236,7 @@ class TestSendHealthReport:
         """报告应包含检查时间戳"""
         await alert_service.send_health_report({"svc": True})
         _, kwargs = mock_httpx_post.call_args
-        content = kwargs["json"]["card"]["elements"][0]["text"]["content"]
+        content = kwargs["json"]["card"]["body"]["elements"][0]["content"]
         assert "检查时间" in content
 
     @pytest.mark.asyncio
@@ -240,7 +245,7 @@ class TestSendHealthReport:
         services = {"svc-a": True, "svc-b": False, "svc-c": True}
         await alert_service.send_health_report(services)
         _, kwargs = mock_httpx_post.call_args
-        content = kwargs["json"]["card"]["elements"][0]["text"]["content"]
+        content = kwargs["json"]["card"]["body"]["elements"][0]["content"]
         for name in services:
             assert name in content
 
@@ -273,7 +278,7 @@ class TestSendServiceDown:
         """宕机告警包含错误信息"""
         await alert_service.send_service_down("execution-service", "Timeout after 5s")
         _, kwargs = mock_httpx_post.call_args
-        content = kwargs["json"]["card"]["elements"][0]["text"]["content"]
+        content = kwargs["json"]["card"]["body"]["elements"][0]["content"]
         assert "execution-service" in content
         assert "Timeout after 5s" in content
         assert "立即检查" in content
@@ -283,7 +288,7 @@ class TestSendServiceDown:
         """宕机告警包含时间戳"""
         await alert_service.send_service_down("svc", "error")
         _, kwargs = mock_httpx_post.call_args
-        content = kwargs["json"]["card"]["elements"][0]["text"]["content"]
+        content = kwargs["json"]["card"]["body"]["elements"][0]["content"]
         assert "告警时间" in content
 
 
@@ -306,7 +311,7 @@ class TestSendServiceRecovered:
         """恢复通知包含服务名和恢复时间"""
         await alert_service.send_service_recovered("execution-service")
         _, kwargs = mock_httpx_post.call_args
-        content = kwargs["json"]["card"]["elements"][0]["text"]["content"]
+        content = kwargs["json"]["card"]["body"]["elements"][0]["content"]
         assert "execution-service" in content
         assert "恢复时间" in content
         assert "已恢复正常" in content

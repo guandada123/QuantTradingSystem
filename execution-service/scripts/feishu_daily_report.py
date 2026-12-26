@@ -229,11 +229,8 @@ class FeishuDailyReport:
         # Header
         elements.append(
             {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
-                    "content": f"## 📊 每日风控日报 | {date.today().strftime('%m/%d')} {datetime.now().strftime('%H:%M')}",
-                },
+                "tag": "markdown",
+                "content": f"## 📊 每日风控日报 | {date.today().strftime('%m/%d')} {datetime.now().strftime('%H:%M')}",
             }
         )
 
@@ -241,70 +238,49 @@ class FeishuDailyReport:
         total_risk = len(critical) + len(warnings)
         elements.append(
             {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
-                    "content": (
-                        f"**风险概览**: 🔴{len(critical)}严重 🟡{len(warnings)}警告 🔵{len(infos)}提示 | "
-                        f"卖飞 {len(sell_fly_results)} | 接飞刀 {len(knife_results)} | 仓位 {len(position_results)}\n"
-                        f"**今日交易**: 买{summary['buys']}笔(¥{summary['total_buy_amount']:,.0f}) "
-                        f"卖{summary['sells']}笔(¥{summary['total_sell_amount']:,.0f}) | "
-                        f"待复盘 {summary['pending_reviews']} 笔"
-                    ),
-                },
+                "tag": "markdown",
+                "content": (
+                    f"**风险概览**: 🔴{len(critical)}严重 🟡{len(warnings)}警告 🔵{len(infos)}提示 | "
+                    f"卖飞 {len(sell_fly_results)} | 接飞刀 {len(knife_results)} | 仓位 {len(position_results)}\n"
+                    f"**今日交易**: 买{summary['buys']}笔(¥{summary['total_buy_amount']:,.0f}) "
+                    f"卖{summary['sells']}笔(¥{summary['total_sell_amount']:,.0f}) | "
+                    f"待复盘 {summary['pending_reviews']} 笔"
+                ),
             }
         )
         elements.append({"tag": "hr"})
 
         # 严重告警
         if critical:
-            elements.append(
-                {"tag": "div", "text": {"tag": "lark_md", "content": "### 🔴 严重告警"}}
-            )
+            elements.append({"tag": "markdown", "content": "### 🔴 严重告警"})
             for r in critical[:5]:
-                elements.append(
-                    {
-                        "tag": "div",
-                        "text": {"tag": "lark_md", "content": f"🔴 [{r.rule_name}] {r.message}"},
-                    }
-                )
+                elements.append({"tag": "markdown", "content": f"🔴 [{r.rule_name}] {r.message}"})
             elements.append({"tag": "hr"})
 
         # 警告
         if warnings:
-            elements.append({"tag": "div", "text": {"tag": "lark_md", "content": "### 🟡 关注项"}})
+            elements.append({"tag": "markdown", "content": "### 🟡 关注项"})
             for r in warnings[:8]:
-                elements.append(
-                    {
-                        "tag": "div",
-                        "text": {"tag": "lark_md", "content": f"🟡 [{r.rule_name}] {r.message}"},
-                    }
-                )
+                elements.append({"tag": "markdown", "content": f"🟡 [{r.rule_name}] {r.message}"})
 
         # 无异常
         if not critical and not warnings:
-            elements.append(
-                {"tag": "div", "text": {"tag": "lark_md", "content": "### ✅ 全部规则通过"}}
-            )
+            elements.append({"tag": "markdown", "content": "### ✅ 全部规则通过"})
 
         elements.append({"tag": "hr"})
 
-        # Footer moved to card-level note
+        # 2026-12-26：迁卡片 JSON 2.0；原卡片级 note → 末尾灰色 markdown 页脚
+        foot = "试运行 | 自动执行: OFF | 下次检查: 明日17:00"
+        elements.append({"tag": "markdown", "content": f"<font color='grey'>{foot}</font>"})
+        title = f"📋 风控日报 {'🔴' if critical else '🟡' if warnings else '✅'}"
         card = {
-            "config": {"wide_screen_mode": True},
+            "schema": "2.0",
+            "config": {"update_multi": True, "summary": {"content": title}},
             "header": {
-                "title": {
-                    "tag": "plain_text",
-                    "content": f"📋 风控日报 {'🔴' if critical else '🟡' if warnings else '✅'}",
-                },
+                "title": {"tag": "plain_text", "content": title},
                 "template": "red" if critical else ("orange" if warnings else "green"),
             },
-            "elements": elements,
-            "note": {
-                "elements": [
-                    {"tag": "plain_text", "content": "试运行 | 自动执行: OFF | 下次检查: 明日17:00"}
-                ]
-            },
+            "body": {"elements": elements},
         }
         return card
 

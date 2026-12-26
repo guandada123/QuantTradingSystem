@@ -67,8 +67,11 @@ def format_alert_card(alert: dict[str, Any], status: str) -> dict[str, Any]:
     else:
         beijing_time = ""
 
+    # 2026-12-26：迁卡片 JSON 2.0（div/lark_md → markdown；note → 灰色 markdown；
+    # body.elements + config.summary；自定义机器人 webhook 同支持 2.0）
+    title_text = f"{emoji} [{severity.upper()}] {alertname}"
     elements = [
-        {"tag": "div", "text": {"tag": "lark_md", "content": f"**{summary[:500]}**"}},
+        {"tag": "markdown", "content": f"**{summary[:500]}**"},
         {"tag": "hr"},
     ]
 
@@ -80,11 +83,8 @@ def format_alert_card(alert: dict[str, Any], status: str) -> dict[str, Any]:
     if label_items:
         elements.append(
             {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
-                    "content": "\n".join([f"• {item}" for item in label_items[:8]]),
-                },
+                "tag": "markdown",
+                "content": "\n".join([f"• {item}" for item in label_items[:8]]),
             }
         )
 
@@ -92,23 +92,20 @@ def format_alert_card(alert: dict[str, Any], status: str) -> dict[str, Any]:
         [
             {"tag": "hr"},
             {
-                "tag": "note",
-                "elements": [
-                    {
-                        "tag": "plain_text",
-                        "content": f"QuantTradingSystem | Alertmanager | {beijing_time}",
-                    }
-                ],
+                "tag": "markdown",
+                "content": f"<font color='grey'>QuantTradingSystem | Alertmanager | {beijing_time}</font>",
             },
         ]
     )
 
     return {
+        "schema": "2.0",
+        "config": {"update_multi": True, "summary": {"content": title_text}},
         "header": {
-            "title": {"tag": "plain_text", "content": f"{emoji} [{severity.upper()}] {alertname}"},
+            "title": {"tag": "plain_text", "content": title_text},
             "template": color,
         },
-        "elements": elements,
+        "body": {"elements": elements},
     }
 
 
@@ -140,24 +137,27 @@ def format_group_summary(alerts: list[dict], status: str) -> dict[str, Any]:
     if len(alerts) > 10:
         lines.append(f"... 还有 {len(alerts) - 10} 条告警")
 
+    title_text = title_text[:100]
     return {
+        "schema": "2.0",
+        "config": {"update_multi": True, "summary": {"content": title_text}},
         "header": {
-            "title": {"tag": "plain_text", "content": title_text[:100]},
+            "title": {"tag": "plain_text", "content": title_text},
             "template": color,
         },
-        "elements": [
-            {"tag": "div", "text": {"tag": "lark_md", "content": "\n".join(lines)}},
-            {"tag": "hr"},
-            {
-                "tag": "note",
-                "elements": [
-                    {
-                        "tag": "plain_text",
-                        "content": f"QuantTradingSystem | {datetime.now(BEIJING_TZ).strftime('%m-%d %H:%M:%S')}",
-                    }
-                ],
-            },
-        ],
+        "body": {
+            "elements": [
+                {"tag": "markdown", "content": "\n".join(lines)},
+                {"tag": "hr"},
+                {
+                    "tag": "markdown",
+                    "content": (
+                        f"<font color='grey'>QuantTradingSystem | "
+                        f"{datetime.now(BEIJING_TZ).strftime('%m-%d %H:%M:%S')}</font>"
+                    ),
+                },
+            ]
+        },
     }
 
 

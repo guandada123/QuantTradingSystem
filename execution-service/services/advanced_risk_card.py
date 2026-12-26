@@ -12,21 +12,23 @@ from .advanced_risk_models import RuleCheckResult, RuleSeverity
 
 
 def build_empty_card() -> dict:
+    # 2026-12-26：迁卡片 JSON 2.0
+    title = "✅ 高级风控无异常"
     return {
-        "config": {"wide_screen_mode": True},
+        "schema": "2.0",
+        "config": {"update_multi": True, "summary": {"content": title}},
         "header": {
-            "title": {"tag": "plain_text", "content": "✅ 高级风控无异常"},
+            "title": {"tag": "plain_text", "content": title},
             "template": "green",
         },
-        "elements": [
-            {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
+        "body": {
+            "elements": [
+                {
+                    "tag": "markdown",
                     "content": "所有高级风控规则检查通过，未触发任何告警。",
-                },
-            }
-        ],
+                }
+            ]
+        },
     }
 
 
@@ -50,31 +52,32 @@ def build_feishu_card(results: list[RuleCheckResult], auto_execute: bool) -> dic
         icon = {"critical": "🔴", "warning": "🟡", "info": "🔵"}.get(r.severity.value, "⚪")
         elements.append(
             {
-                "tag": "div",
-                "text": {
-                    "tag": "lark_md",
-                    "content": f"{icon} **[{r.rule_name}]** {r.message}\n"
-                    f"─ 操作建议: {r.action.value} | 时间: {r.timestamp[:19]}",
-                },
+                "tag": "markdown",
+                "content": f"{icon} **[{r.rule_name}]** {r.message}\n"
+                f"─ 操作建议: {r.action.value} | 时间: {r.timestamp[:19]}",
             }
         )
         if r.details:
             detail_lines = "\n".join(f"  • {k}: {v}" for k, v in r.details.items() if v is not None)
-            elements.append({"tag": "div", "text": {"tag": "lark_md", "content": detail_lines}})
+            elements.append({"tag": "markdown", "content": detail_lines})
+
+    # 2026-12-26：迁卡片 JSON 2.0；原顶层 note（非法位置）→ 末尾灰色 markdown 页脚
+    elements.append(
+        {
+            "tag": "markdown",
+            "content": (
+                "<font color='grey'>试运行模式 | 自动执行: "
+                f"{'ON' if auto_execute else 'OFF'} | {datetime.now().strftime('%m-%d %H:%M')}</font>"
+            ),
+        }
+    )
 
     return {
-        "config": {"wide_screen_mode": True},
+        "schema": "2.0",
+        "config": {"update_multi": True, "summary": {"content": header_title}},
         "header": {
             "title": {"tag": "plain_text", "content": header_title},
             "template": header_color,
         },
-        "elements": elements,
-        "note": {
-            "elements": [
-                {
-                    "tag": "plain_text",
-                    "content": f"试运行模式 | 自动执行: {'ON' if auto_execute else 'OFF'} | {datetime.now().strftime('%m-%d %H:%M')}",
-                }
-            ]
-        },
+        "body": {"elements": elements},
     }

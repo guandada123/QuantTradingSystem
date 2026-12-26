@@ -113,7 +113,7 @@ class TestHealthAlertService:
         card = call_kwargs[1]["json"]["card"]
         assert card["header"]["template"] == "red"  # CRITICAL
         assert "strategy-service" in card["header"]["title"]["content"]
-        assert "Connection refused" in card["elements"][0]["text"]["content"]
+        assert "Connection refused" in card["body"]["elements"][0]["content"]
 
     @pytest.mark.asyncio
     @patch("services.feishu_alert.httpx.AsyncClient")
@@ -151,7 +151,7 @@ class TestHealthAlertService:
         card = call_kwargs[1]["json"]["card"]
         # 全部正常应为 INFO → blue
         assert card["header"]["template"] == "blue"
-        content = card["elements"][0]["text"]["content"]
+        content = card["body"]["elements"][0]["content"]
         assert "✅" in content
         assert "异常" not in content
 

@@ -799,8 +799,11 @@ class TestFeishuCard:
     def test_empty_results_green_card(self, checker):
         card = checker.to_feishu_card([])
 
+        assert card["schema"] == "2.0"
         assert card["header"]["template"] == "green"
         assert "无异常" in card["header"]["title"]["content"]
+        assert "elements" not in card
+        assert len(card["body"]["elements"]) == 1
 
     def test_critical_makes_card_red(self, checker, holding):
         results = checker.run_all_checks("sh600584", 9.0, holding, {})
@@ -830,13 +833,13 @@ class TestFeishuCard:
 
         card = checker.to_feishu_card(results)
 
-        contents = [
-            el["text"]["content"]
-            for el in card["elements"]
-            if el.get("tag") == "div" and el.get("text", {}).get("tag") == "lark_md"
-        ]
+        # 2026-12-26：卡片 JSON 2.0 → body.elements 的 markdown
+        assert card["schema"] == "2.0"
+        assert "elements" not in card
+        contents = [el["content"] for el in card["body"]["elements"] if el.get("tag") == "markdown"]
         assert any("current_price" in c for c in contents)
         assert not any("atr_stop_price: None" in c for c in contents)
+        assert card["body"]["elements"][-1]["content"].startswith("<font color='grey'>")
 
 
 # ════════════════════ extract_total_asset ════════════════════

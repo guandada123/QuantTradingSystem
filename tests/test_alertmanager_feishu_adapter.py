@@ -108,3 +108,32 @@ def test_webhook_returns_200_when_feishu_send_succeeds(monkeypatch):
     resp = asyncio.run(adapter.handle_alertmanager_webhook(_FakeRequest(_alert_body())))
     assert resp.status_code == 200
     assert json.loads(resp.body)["status"] == "sent"
+
+
+def test_alert_card_is_schema_2_0():
+    card = adapter.format_alert_card(_alert_body()["alerts"][0], "firing")
+    assert card["schema"] == "2.0"
+    assert card["config"]["update_multi"] is True
+    assert card["config"]["summary"]["content"] == card["header"]["title"]["content"]
+    assert "elements" not in card
+    els = card["body"]["elements"]
+    assert [e["tag"] for e in els] == ["markdown", "hr", "hr", "markdown"]
+    assert els[0]["content"] == "**disk full**"
+    assert els[-1]["content"].startswith("<font color='grey'>QuantTradingSystem")
+
+
+def test_group_summary_card_is_schema_2_0():
+    alerts = _alert_body()["alerts"] + [
+        {
+            "labels": {"alertname": "OtherAlert", "severity": "warning"},
+            "annotations": {"summary": "cpu high"},
+            "status": "resolved",
+        }
+    ]
+    card = adapter.format_group_summary(alerts, "firing")
+    assert card["schema"] == "2.0"
+    assert card["config"]["summary"]["content"] == card["header"]["title"]["content"]
+    els = card["body"]["elements"]
+    assert [e["tag"] for e in els] == ["markdown", "hr", "markdown"]
+    assert "<font color='grey'>QuantTradingSystem" in els[-1]["content"]
+    assert "TestAlert" in els[0]["content"]
