@@ -81,27 +81,35 @@ class FeishuAlertService:
             footer += "ExecutionService"
         footer += f"{trace_tag} ｜ ExecutionService" if show_time_in_footer else trace_tag
 
+        # 2026-12-26：卡片迁 JSON 2.0（自定义机器人 webhook 同支持 2.0）
+        # 调用方可能传 note（如订单号）→ 统一转灰色 markdown；页脚同为灰色 markdown。
+        def _v2_element(el: dict[str, Any]) -> dict[str, Any]:
+            if el.get("tag") == "note":
+                txt = "".join(
+                    str(x.get("content", ""))
+                    for x in (el.get("elements") or [])
+                    if isinstance(x, dict)
+                )
+                return {"tag": "markdown", "content": f"<font color='grey'>{txt}</font>"}
+            return el
+
+        v2_elements = [_v2_element(el) for el in elements] + [
+            {"tag": "hr"},
+            {"tag": "markdown", "content": f"<font color='grey'>{footer}</font>"},
+        ]
         card = {
             "msg_type": "interactive",
             "card": {
-                "config": {"wide_screen_mode": True},
+                "schema": "2.0",
+                "config": {
+                    "update_multi": True,
+                    "summary": {"content": header_title},
+                },
                 "header": {
                     "title": {"tag": "plain_text", "content": header_title},
                     "template": _LEVEL_COLORS.get(level, "blue"),
                 },
-                "elements": elements
-                + [
-                    {"tag": "hr"},
-                    {
-                        "tag": "note",
-                        "elements": [
-                            {
-                                "tag": "plain_text",
-                                "content": footer,
-                            }
-                        ],
-                    },
-                ],
+                "body": {"elements": v2_elements},
             },
         }
 

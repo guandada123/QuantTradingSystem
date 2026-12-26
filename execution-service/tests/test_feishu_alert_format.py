@@ -35,9 +35,10 @@ def _service():
 
 
 def _footer_text(card: dict) -> str:
-    for el in card["card"]["elements"]:
-        if el.get("tag") == "note":
-            return el["elements"][0]["content"]
+    for el in reversed(card["card"]["body"]["elements"]):
+        content = el.get("content", "")
+        if isinstance(content, str) and content.startswith("<font color='grey'>"):
+            return content.removeprefix("<font color='grey'>").removesuffix("</font>")
     return ""
 
 
@@ -60,7 +61,7 @@ async def test_position_alert_uses_named_stock_and_pnl_rate(mock_client):
         "止损触发",
     )
     card = mock_client.post.call_args.kwargs["json"]
-    md = card["card"]["elements"][0]["content"]
+    md = card["card"]["body"]["elements"][0]["content"]
     assert "长电科技(600584.SH)" in md
     assert "**股票**: 600584.SH" not in md
     assert "**盈亏率**" in md
@@ -71,7 +72,7 @@ async def test_position_alert_uses_named_stock_and_pnl_rate(mock_client):
 async def test_lifecycle_notice_footer_no_duplicate_time(mock_client):
     await _service().send_lifecycle_notice("execution-service", "服务已启动")
     card = mock_client.post.call_args.kwargs["json"]
-    body = card["card"]["elements"][0]["content"]
+    body = card["card"]["body"]["elements"][0]["content"]
     footer = _footer_text(card)
     assert "**时间**:" in body
     assert "🕐" not in footer
@@ -100,3 +101,27 @@ async def test_other_footer_keeps_time_and_uses_fullwidth_bar(mock_client):
     assert "🕐" in footer
     assert "｜" in footer
     assert "|" not in footer
+
+
+@pytest.mark.asyncio
+async def test_alert_card_is_schema_2_0_without_note(mock_client):
+    await _service().send_order_filled(
+        {
+            "direction": "BUY",
+            "ts_code": "600584.SH",
+            "price": 50.0,
+            "quantity": 100,
+            "amount": 5000.0,
+            "commission": 5.0,
+            "tax": 0.0,
+            "order_id": "ORD_1",
+        }
+    )
+    card = mock_client.post.call_args.kwargs["json"]["card"]
+    assert card["schema"] == "2.0"
+    assert card["config"]["update_multi"] is True
+    assert card["config"]["summary"]["content"] == card["header"]["title"]["content"]
+    els = card["body"]["elements"]
+    assert "elements" not in card
+    assert all(e.get("tag") != "note" for e in els)
+    assert any("订单号: ORD_1" in e.get("content", "") for e in els)

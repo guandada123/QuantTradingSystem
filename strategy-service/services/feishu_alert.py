@@ -61,33 +61,41 @@ class FeishuAlertService:
         tid = trace_id_var.get()
         trace_tag = f" ｜ [trace_id: {tid[:8]}]" if tid else ""
 
+        # 2026-12-26：告警卡迁卡片 JSON 2.0（自定义机器人 webhook 同支持 2.0；
+        # note 页脚 → 灰色 markdown，body.elements + config.summary 预览）
+        title_text = f"🔔 {alert_type.value}：{title}"
+        elements: list[dict[str, Any]] = [
+            {"tag": "markdown", "content": content},
+            {"tag": "hr"},
+        ]
+        if data:
+            data_text = "\n".join([f"- {k}: {v}" for k, v in data.items()])
+            elements.append({"tag": "markdown", "content": f"**数据详情:**\n{data_text}"})
+        elements.append(
+            {
+                "tag": "markdown",
+                "content": (
+                    f"<font color='grey'>🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                    f"{trace_tag} ｜ QuantTradingSystem</font>"
+                ),
+            }
+        )
+
         card: dict[str, Any] = {
             "msg_type": "interactive",
             "card": {
+                "schema": "2.0",
+                "config": {
+                    "update_multi": True,
+                    "summary": {"content": title_text},
+                },
                 "header": {
-                    "title": {"tag": "plain_text", "content": f"🔔 {alert_type.value}：{title}"},
+                    "title": {"tag": "plain_text", "content": title_text},
                     "template": level_colors.get(level, "blue"),
                 },
-                "elements": [
-                    {"tag": "markdown", "content": content},
-                    {"tag": "hr"},
-                    {
-                        "tag": "note",
-                        "elements": [
-                            {
-                                "tag": "plain_text",
-                                "content": f"🕐 {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}{trace_tag} ｜ QuantTradingSystem",
-                            }
-                        ],
-                    },
-                ],
+                "body": {"elements": elements},
             },
         }
-
-        if data:
-            data_text = "\n".join([f"- {k}: {v}" for k, v in data.items()])
-            elements: list[Any] = card["card"]["elements"]
-            elements.insert(-1, {"tag": "markdown", "content": f"**数据详情:**\n{data_text}"})
 
         try:
             assert self.webhook_url is not None  # noqa: S101

@@ -332,7 +332,7 @@ class TestSendPositionAlert:
 
         await alert_service.send_position_alert(position_info, "止损触发")
         _, kwargs = mock_client.post.call_args
-        elements = kwargs["json"]["card"]["elements"]
+        elements = kwargs["json"]["card"]["body"]["elements"]
         # 找到第一个 markdown 元素
         md_content = elements[0]["content"]
         assert "-50" in md_content or "-50" in md_content
@@ -353,7 +353,7 @@ class TestSendPositionAlert:
         assert result is True
 
         _, kwargs = mock_client.post.call_args
-        md_content = kwargs["json"]["card"]["elements"][0]["content"]
+        md_content = kwargs["json"]["card"]["body"]["elements"][0]["content"]
         assert "0.0" in md_content  # pnl_ratio = 0 since cost_price == 0
 
 
@@ -786,7 +786,7 @@ class TestSendLifecycleNotice:
         assert "服务通知" in title
         assert "execution-service" in title
         assert card["card"]["header"]["template"] == "blue"
-        assert "服务已启动" in str(card["card"]["elements"])
+        assert "服务已启动" in str(card["card"]["body"]["elements"])
 
     @pytest.mark.asyncio
     async def test_shutdown_notice_is_lifecycle_too(self, alert_service, mock_httpx):
@@ -795,7 +795,7 @@ class TestSendLifecycleNotice:
         assert ok is True
         card = mock_client.post.call_args.kwargs["json"]
         assert card["card"]["header"]["template"] == "blue"
-        assert "服务正在关闭" in str(card["card"]["elements"])
+        assert "服务正在关闭" in str(card["card"]["body"]["elements"])
 
     @pytest.mark.asyncio
     async def test_lifecycle_does_not_consume_system_error_rate_limit(
@@ -839,7 +839,7 @@ class TestPaperAccountAlertLabel:
         card = mock_client.post.call_args.kwargs["json"]
         title = card["card"]["header"]["title"]["content"]
         assert "【模拟盘】" in title
-        assert "模拟盘（SIM_001）" in str(card["card"]["elements"])
+        assert "模拟盘（SIM_001）" in str(card["card"]["body"]["elements"])
 
     @pytest.mark.asyncio
     async def test_sim_account_rejected_title_tagged(self, alert_service, mock_httpx):

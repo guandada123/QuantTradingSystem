@@ -177,8 +177,11 @@ class TestSendAlert:
             "内容",
             data={"止损价": "¥8.50", "建议操作": "卖出"},
         )
-        elements = mock_httpx.post.call_args[1]["json"]["card"]["elements"]
-        assert len(elements) == 4  # content + hr + data + note
+        card = mock_httpx.post.call_args[1]["json"]["card"]
+        assert card["schema"] == "2.0"
+        assert card["config"]["update_multi"] is True
+        elements = card["body"]["elements"]
+        assert len(elements) == 4  # content + hr + data + grey footer
         data_element = elements[2]  # data 是第三个
         assert data_element["tag"] == "markdown"
         assert "数据详情" in data_element["content"]
@@ -195,7 +198,7 @@ class TestSendAlert:
             "信号",
             "内容",
         )
-        elements = mock_httpx.post.call_args[1]["json"]["card"]["elements"]
+        elements = mock_httpx.post.call_args[1]["json"]["card"]["body"]["elements"]
         assert len(elements) == 3
 
     @pytest.mark.asyncio
@@ -219,9 +222,10 @@ class TestSendAlert:
         mock_httpx.post.return_value.status_code = 200
         service = FeishuAlertService(webhook_url="https://hooks.feishu.cn/hook")
         await service.send_alert(AlertType.SIGNAL, AlertLevel.INFO, "x", "x")
-        note = mock_httpx.post.call_args[1]["json"]["card"]["elements"][-1]
-        assert note["tag"] == "note"
-        assert "QuantTradingSystem" in note["elements"][0]["content"]
+        footer = mock_httpx.post.call_args[1]["json"]["card"]["body"]["elements"][-1]
+        assert footer["tag"] == "markdown"
+        assert footer["content"].startswith("<font color='grey'>")
+        assert "QuantTradingSystem" in footer["content"]
 
 
 # =========================================================================
