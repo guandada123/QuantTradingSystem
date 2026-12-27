@@ -154,8 +154,10 @@ class AIClient:
 
             url = self.ENDPOINTS.get(provider, self.ENDPOINTS[ModelProvider.DEEPSEEK])
 
-            # 2026-12-23: OpenCode Go 推理档（reasoning_effort=max）单次耗时 24-44s，30s 会超时
-            async with httpx.AsyncClient(timeout=120.0) as client:
+            # 2026-12-23: OpenCode Go 推理档（reasoning_effort=max）单次耗时 24-44s，30s 会超时；
+            # 2026-12-27 审计收窄：120s 仅对 Go，其他 provider 保持 30s。
+            timeout_s = 120.0 if provider == ModelProvider.OPENCODE_GO else 30.0
+            async with httpx.AsyncClient(timeout=timeout_s) as client:
                 resp = await client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()
@@ -256,7 +258,9 @@ class AIClient:
 
             import httpx
 
-            with httpx.Client(timeout=120.0) as client:
+            # 2026-12-27 审计收窄：120s 仅对 Go，其他 provider 保持 60s。
+            timeout_s = 120.0 if provider == ModelProvider.OPENCODE_GO else 60.0
+            with httpx.Client(timeout=timeout_s) as client:
                 resp = client.post(url, headers=headers, json=body)
                 resp.raise_for_status()
                 data = resp.json()

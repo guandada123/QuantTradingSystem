@@ -87,8 +87,12 @@ class LLMClient:
             httpx.HTTPError: API 调用失败
         """
         if not self.api_key:
-            missing = "OPENCODE_GO_API_KEY" if self._is_opencode_go else "DEEPSEEK_API_KEY"
-            raise ValueError(f"{missing} 未配置，请在 .env 中设置")
+            if self._is_opencode_go:
+                # 容器内实际读的是 DEEPSEEK_API_KEY（compose 从根 .env 的 OPENCODE_GO_API_KEY 映射）
+                raise ValueError(
+                    "OPENCODE_GO_API_KEY 未配置（容器内变量名为 DEEPSEEK_API_KEY），请在 .env 中设置"
+                )
+            raise ValueError("DEEPSEEK_API_KEY 未配置，请在 .env 中设置")
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             body: dict[str, Any] = {
