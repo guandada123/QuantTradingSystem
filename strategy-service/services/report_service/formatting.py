@@ -107,8 +107,10 @@ class _FormattingMixin(_ReportServiceContract):
             if s.get("stability") is not None and s.get("stability", 0) >= 50:
                 wf_tag = f" WF稳{s['stability']}%"
             elif s.get("stability") is not None:
-                wf_tag = f" ⚠️样本外不稳(稳{s['stability']}%)"
-            stock_lines.append(f"• {label} → **{s['best_strategy']}** (夏普 {s['sharpe']}{wf_tag})")
+                wf_tag = f" ⚠️样本外不稳（稳{s['stability']}%）"
+            stock_lines.append(
+                f"• {label} → **{s['best_strategy']}**（夏普 {s['sharpe']}{wf_tag}）"
+            )
 
         # 2026-12-25：Top5 与「股票综合排名」前 5 常是同一批标的（同序/同策略同夏普）
         # → 同一张卡里两段复读。同集时第二段只留一行指引，省 5 行；不同则照常两段都列。

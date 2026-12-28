@@ -123,3 +123,25 @@ async def test_send_card_keeps_note_for_legacy_v1_card():
         assert await service._send_card(legacy) is True
         payload = inst.post.call_args[1]["json"]
         assert payload["card"]["elements"][-1]["tag"] == "note"
+
+
+def test_backtest_card_uses_fullwidth_cjk_parentheses():
+    """2026-12-28：回测卡「股票综合排名」的半角括号包中文改全角（清 FMT014×5）。"""
+    svc = ReportService()
+    svc._get_stock_name = lambda code: "测试股"
+    rank = [
+        {
+            "ts_code": "000001.SZ",
+            "best_strategy": "kdj",
+            "sharpe": 1.2,
+            "return": 5.0,
+            "stability": 33.3,
+        },
+    ]
+    card = svc._format_feishu_card(SUMMARY, TOP, rank, {}, "日报")
+    text = "\n".join(
+        e.get("content", "") for e in card["card"]["body"]["elements"] if isinstance(e, dict)
+    )
+    assert "• 测试股(000001.SZ) → **kdj**（夏普 1.2 ⚠️样本外不稳（稳33.3%））" in text
+    assert "(夏普" not in text
+    assert "(稳" not in text
