@@ -254,3 +254,29 @@ def test_build_card_is_schema_2_0():
     els = card["body"]["elements"]
     assert all(e["tag"] in ("markdown", "hr") for e in els)
     assert els[-1]["content"].startswith("<font color='grey'>")
+
+
+def test_build_card_normalizes_halfwidth_punct():
+    """2026-12-28：自建 2.0 风控卡正文半角中文标点归一（FMT014/FMT015 清理）。"""
+
+    class _Logger:
+        def daily_summary(self):
+            return {
+                "buys": 0,
+                "total_buy_amount": 0,
+                "sells": 0,
+                "total_sell_amount": 0,
+                "pending_reviews": 0,
+            }
+
+    card = fdr.FeishuDailyReport(checker=None, logger=_Logger()).build_card([])
+    text = "\n".join(e["content"] for e in card["body"]["elements"] if e.get("tag") == "markdown")
+    assert "**风险概览**：" in text
+    assert "**风险概览**:" not in text
+    assert "**今日交易**：" in text
+    assert "自动执行：" in text
+    assert "下次检查：" in text
+    assert (
+        fdr._normalize_zh_punct("自愈(代理) 风险: low 稳(33.3%)")
+        == "自愈（代理） 风险： low 稳(33.3%)"
+    )

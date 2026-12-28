@@ -15,6 +15,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -55,7 +56,54 @@ LIVE_PORTFOLIO_CANDIDATES = [
 TRADE_LOG_PATH = os.getenv(
     "QTS_TRADE_LOG_PATH", str(WORK_DIR / "shared" / "claw_data" / "trade_log.json")
 )
+
+
+def _load_repo_dotenv() -> None:
+    """cron 环境没有 FEISHU_WEBHOOK：从仓库根 .env 补齐缺失变量（不覆盖已注入值）。
+
+    2026-12-28：17:00 cron 实跑只打印「飞书卡片预览」未发送（该环境变量为空），
+    风控日报从未真正到群；本函数让脚本自带 .env 读取，不依赖 shell/cron 注入。
+    """
+    env_path = Path(__file__).resolve().parents[2] / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_repo_dotenv()
 FEISHU_WEBHOOK = os.getenv("FEISHU_WEBHOOK", os.getenv("QTS_FEISHU_WEBHOOK_URL", ""))
+
+_ZH_PUNCT_MAP = {",": "，", ";": "；", ":": "：", "!": "！", "?": "？"}
+
+
+def _normalize_zh_punct(text: str) -> str:
+    """半角括号包中文 → 全角（）；中文后紧跟半角 , ; : ! ? → 全角（与 push_card 同口径）。"""
+    if not isinstance(text, str) or not text:
+        return text
+    cur = text
+    for _ in range(3):
+        nxt = re.sub(r"\(([^()\n]*[\u4e00-\u9fff][^()\n]*)\)", r"（\1）", cur)
+        if nxt == cur:
+            break
+        cur = nxt
+    cur = re.sub(
+        r"([\u4e00-\u9fff])([,;:!?])",
+        lambda m: m.group(1) + _ZH_PUNCT_MAP[m.group(2)],
+        cur,
+    )
+    return re.sub(r"([\u4e00-\u9fff])\.(?![\d.])", r"\1。", cur)
 
 
 def _load_json_if_exists(path: str) -> dict:
@@ -240,9 +288,9 @@ class FeishuDailyReport:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**风险概览**: 🔴{len(critical)}严重 🟡{len(warnings)}警告 🔵{len(infos)}提示 | "
+                    f"**风险概览**： 🔴{len(critical)}严重 🟡{len(warnings)}警告 🔵{len(infos)}提示 | "
                     f"卖飞 {len(sell_fly_results)} | 接飞刀 {len(knife_results)} | 仓位 {len(position_results)}\n"
-                    f"**今日交易**: 买{summary['buys']}笔(¥{summary['total_buy_amount']:,.0f}) "
+                    f"**今日交易**： 买{summary['buys']}笔(¥{summary['total_buy_amount']:,.0f}) "
                     f"卖{summary['sells']}笔(¥{summary['total_sell_amount']:,.0f}) | "
                     f"待复盘 {summary['pending_reviews']} 笔"
                 ),
@@ -272,6 +320,11 @@ class FeishuDailyReport:
         # 2026-12-26：迁卡片 JSON 2.0；原卡片级 note → 末尾灰色 markdown 页脚
         foot = "试运行 | 自动执行: OFF | 下次检查: 明日17:00"
         elements.append({"tag": "markdown", "content": f"<font color='grey'>{foot}</font>"})
+        # 2026-12-28：卡片正文统一中文标点归一（`**风险概览**:` → 全角等），
+        # 避免自建 2.0 卡（不走 push_card）触发 FMT014/FMT015。
+        for el in elements:
+            if el.get("tag") == "markdown" and isinstance(el.get("content"), str):
+                el["content"] = _normalize_zh_punct(el["content"])
         title = f"📋 风控日报 {'🔴' if critical else '🟡' if warnings else '✅'}"
         card = {
             "schema": "2.0",
