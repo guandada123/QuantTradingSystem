@@ -120,7 +120,7 @@ class FeishuAlertService:
             alert_type=AlertType.STOP_LOSS,
             level=AlertLevel.CRITICAL,
             title=f"{label} 触发止损",
-            content=f"**股票**: {label}\n**成本价**: ¥{entry_price:.2f}\n**当前价**: ¥{current_price:.2f}\n**亏损**: {loss_ratio:.1%}\n\n⚠ 系统将自动执行止损操作",
+            content=f"**股票**：{label}\n**成本价**：¥{entry_price:.2f}\n**当前价**：¥{current_price:.2f}\n**亏损**：{loss_ratio:.1%}\n\n⚠ 系统将自动执行止损操作",
             data={"止损价": f"¥{entry_price * (1 - 0.08):.2f}", "建议操作": "立即卖出"},
         )
 
@@ -133,7 +133,7 @@ class FeishuAlertService:
             alert_type=AlertType.TAKE_PROFIT,
             level=AlertLevel.INFO,
             title=f"{label} 触发止盈",
-            content=f"**股票**: {label}\n**成本价**: ¥{entry_price:.2f}\n**当前价**: ¥{current_price:.2f}\n**盈利**: {profit_ratio:.1%}\n\n🎉 恭喜！已达到止盈目标",
+            content=f"**股票**：{label}\n**成本价**：¥{entry_price:.2f}\n**当前价**：¥{current_price:.2f}\n**盈利**：{profit_ratio:.1%}\n\n🎉 恭喜！已达到止盈目标",
             data={"止盈价": f"¥{entry_price * 1.30:.2f}", "建议操作": "考虑减仓或止盈"},
         )
 
@@ -143,7 +143,7 @@ class FeishuAlertService:
             alert_type=AlertType.RISK_BREACH,
             level=AlertLevel.WARNING,
             title=risk_type,
-            content=f"**风险类型**: {risk_type}\n**详情**: {detail}",
+            content=f"**风险类型**：{risk_type}\n**详情**：{detail}",
             data=data,
         )
 
@@ -154,7 +154,7 @@ class FeishuAlertService:
             alert_type=AlertType.AI_COST,
             level=level,
             title=f"AI成本预警: 已使用{usage_ratio:.1%}",
-            content=f"**已使用**: ${current_cost:.2f}\n**预算**: ${budget:.2f}\n**使用率**: {usage_ratio:.1%}\n\n{'⚠ 接近预算上限，请关注' if usage_ratio > 0.8 else '📊 预算使用正常'}",
+            content=f"**已使用**：${current_cost:.2f}\n**预算**：${budget:.2f}\n**使用率**：{usage_ratio:.1%}\n\n{'⚠ 接近预算上限，请关注' if usage_ratio > 0.8 else '📊 预算使用正常'}",
             data={"月预算": f"${budget:.2f}", "已用": f"${current_cost:.2f}"},
         )
 
@@ -168,7 +168,7 @@ class FeishuAlertService:
             alert_type=AlertType.SIGNAL,
             level=AlertLevel.INFO,
             title=f"{emoji} {action} {label}",
-            content=f"**股票**: {label}\n**操作**: {action}\n**价格**: ¥{price:.2f}\n**置信度**: {confidence:.1f}%\n**理由**: {reason}",
+            content=f"**股票**：{label}\n**操作**：{action}\n**价格**：¥{price:.2f}\n**置信度**：{confidence:.1f}%\n**理由**：{reason}",
             data={"信号": action, "置信度": f"{confidence:.1f}%"},
         )
 

@@ -20,7 +20,7 @@ class _FormattingMixin(_ReportServiceContract):
         """生成 Markdown 格式报告"""
         lines = [
             f"# 🔬 QuantTradingSystem {report_label}",
-            f"**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            f"**生成时间**：{datetime.now().strftime('%Y-%m-%d %H:%M')}",
             "",
             "## 📊 绩效摘要",
             "| 指标 | 数值 |",
@@ -155,11 +155,11 @@ class _FormattingMixin(_ReportServiceContract):
                     "elements": [
                         {
                             "tag": "markdown",
-                            "content": f"**生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
-                            f"**回测总数**: {summary['total_backtests']} | "
-                            f"**平均夏普**: {summary['avg_sharpe']} | "
-                            f"**正收益占比**: {summary['positive_strategies']}/{summary['total_backtests']}\n"
-                            f"**Walk-Forward 验证**: Top {summary.get('wf_candidates', 0)} 候选，通过 {summary.get('wf_passed', 0)} 个",
+                            "content": f"**生成时间**：{datetime.now().strftime('%Y-%m-%d %H:%M')}\n"
+                            f"**回测总数**：{summary['total_backtests']} | "
+                            f"**平均夏普**：{summary['avg_sharpe']} | "
+                            f"**正收益占比**：{summary['positive_strategies']}/{summary['total_backtests']}\n"
+                            f"**Walk-Forward 验证**：Top {summary.get('wf_candidates', 0)} 候选，通过 {summary.get('wf_passed', 0)} 个",
                         },
                         {"tag": "hr"},
                         {

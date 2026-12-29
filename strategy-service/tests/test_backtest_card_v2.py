@@ -145,3 +145,18 @@ def test_backtest_card_uses_fullwidth_cjk_parentheses():
     assert "• 测试股(000001.SZ) → **kdj**（夏普 1.2 ⚠️样本外不稳（稳33.3%））" in text
     assert "(夏普" not in text
     assert "(稳" not in text
+
+
+def test_backtest_card_labels_use_fullwidth_colons():
+    """2026-12-29：回测卡标签冒号全角（清 `**生成时间**: ` 等 6 处半角标签冒号）。"""
+    svc = ReportService()
+    svc._get_stock_name = lambda code: "测试股"
+    card = svc._format_feishu_card(SUMMARY, TOP, [], {}, "日报")
+    text = "\n".join(
+        e.get("content", "") for e in card["card"]["body"]["elements"] if isinstance(e, dict)
+    )
+    assert "**生成时间**：" in text
+    assert "**回测总数**：" in text
+    assert "**正收益占比**：" in text
+    assert "**Walk-Forward 验证**：" in text
+    assert "**: " not in text
