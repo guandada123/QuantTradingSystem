@@ -138,7 +138,7 @@ class FeishuAlertService:
         account_id = order_info.get("account_id")
         # 模拟盘成交必须与实盘区分（SIM_001 → 标题带【模拟盘】，正文加账户行）
         account_tag = "【模拟盘】" if account_id == "SIM_001" else ""
-        account_line = f"**账户**: 模拟盘（{account_id}）\n" if account_id == "SIM_001" else ""
+        account_line = f"**账户**：模拟盘（{account_id}）\n" if account_id == "SIM_001" else ""
 
         label = fmt_stock(ts_code)
         title = f"{emoji} {account_tag}订单成交：{color_word} {label}"
@@ -147,13 +147,13 @@ class FeishuAlertService:
                 "tag": "markdown",
                 "content": (
                     f"{account_line}"
-                    f"**股票**: {label}\n"
-                    f"**方向**: {color_word}\n"
-                    f"**成交价**: ¥{order_info.get('price', 0):.2f}\n"
-                    f"**数量**: {order_info.get('quantity', 0)}股\n"
-                    f"**金额**: ¥{order_info.get('amount', 0):.2f}\n"
-                    f"**佣金**: ¥{order_info.get('commission', 0):.2f}\n"
-                    f"**税费**: ¥{order_info.get('tax', 0):.2f}"
+                    f"**股票**：{label}\n"
+                    f"**方向**：{color_word}\n"
+                    f"**成交价**：¥{order_info.get('price', 0):.2f}\n"
+                    f"**数量**：{order_info.get('quantity', 0)}股\n"
+                    f"**金额**：¥{order_info.get('amount', 0):.2f}\n"
+                    f"**佣金**：¥{order_info.get('commission', 0):.2f}\n"
+                    f"**税费**：¥{order_info.get('tax', 0):.2f}"
                 ),
             }
         ]
@@ -162,7 +162,7 @@ class FeishuAlertService:
                 {
                     "tag": "note",
                     "elements": [
-                        {"tag": "plain_text", "content": f"订单号: {order_info['order_id']}"}
+                        {"tag": "plain_text", "content": f"订单号：{order_info['order_id']}"}
                     ],
                 }
             )
@@ -183,11 +183,11 @@ class FeishuAlertService:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**股票**: {label}\n"
-                    f"**方向**: {direction}\n"
-                    f"**数量**: {order_info.get('quantity', 0)}股\n"
-                    f"**价格**: ¥{order_info.get('price', 0):.2f}\n"
-                    f"**拒绝原因**: {reason}"
+                    f"**股票**：{label}\n"
+                    f"**方向**：{direction}\n"
+                    f"**数量**：{order_info.get('quantity', 0)}股\n"
+                    f"**价格**：¥{order_info.get('price', 0):.2f}\n"
+                    f"**拒绝原因**：{reason}"
                 ),
             }
         ]
@@ -205,7 +205,7 @@ class FeishuAlertService:
         elements = [
             {
                 "tag": "markdown",
-                "content": (f"**股票**: {label}\n**风控类型**: {risk_type}\n**详情**: {details}"),
+                "content": (f"**股票**：{label}\n**风控类型**：{risk_type}\n**详情**：{details}"),
             }
         ]
 
@@ -229,12 +229,12 @@ class FeishuAlertService:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**股票**: {label}\n"
-                    f"**告警类型**: {alert_type}\n"
-                    f"**成本价**: ¥{cost_price:.2f}\n"
-                    f"**当前价**: ¥{current_price:.2f}\n"
-                    f"**盈亏率**: {pnl_ratio:+.1f}%\n"
-                    f"**持仓量**: {position_info.get('quantity', 0)}股"
+                    f"**股票**：{label}\n"
+                    f"**告警类型**：{alert_type}\n"
+                    f"**成本价**：¥{cost_price:.2f}\n"
+                    f"**当前价**：¥{current_price:.2f}\n"
+                    f"**盈亏率**：{pnl_ratio:+.1f}%\n"
+                    f"**持仓量**：{position_info.get('quantity', 0)}股"
                 ),
             }
         ]
@@ -259,11 +259,11 @@ class FeishuAlertService:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**交易笔数**: {total_trades}笔（买入{buy_count} / 卖出{sell_count}）\n"
-                    f"**总佣金**: ¥{total_commission:.2f}\n"
-                    f"{pnl_emoji} **已实现盈亏**: ¥{realized_pnl:+.2f}\n"
-                    f"**持仓数**: {summary_data.get('position_count', 0)}只\n"
-                    f"**总资产**: ¥{summary_data.get('total_assets', 0):,.2f}"
+                    f"**交易笔数**：{total_trades}笔（买入{buy_count} / 卖出{sell_count}）\n"
+                    f"**总佣金**：¥{total_commission:.2f}\n"
+                    f"{pnl_emoji} **已实现盈亏**：¥{realized_pnl:+.2f}\n"
+                    f"**持仓数**：{summary_data.get('position_count', 0)}只\n"
+                    f"**总资产**：¥{summary_data.get('total_assets', 0):,.2f}"
                 ),
             }
         ]
@@ -285,9 +285,9 @@ class FeishuAlertService:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**服务**: {service_name}\n"
-                    f"**状态**: {message}\n"
-                    f"**时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                    f"**服务**：{service_name}\n"
+                    f"**状态**：{message}\n"
+                    f"**时间**：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
                 ),
             }
         ]
@@ -309,9 +309,9 @@ class FeishuAlertService:
             {
                 "tag": "markdown",
                 "content": (
-                    f"**服务**: {service_name}\n"
-                    f"**错误信息**: {error_msg}\n"
-                    f"**时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
+                    f"**服务**：{service_name}\n"
+                    f"**错误信息**：{error_msg}\n"
+                    f"**时间**：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
                 ),
             }
         ]

@@ -74,7 +74,7 @@ async def test_lifecycle_notice_footer_no_duplicate_time(mock_client):
     card = mock_client.post.call_args.kwargs["json"]
     body = card["card"]["body"]["elements"][0]["content"]
     footer = _footer_text(card)
-    assert "**时间**:" in body
+    assert "**时间**：" in body
     assert "🕐" not in footer
     assert footer.startswith("ExecutionService")
     assert "|" not in footer
@@ -124,4 +124,31 @@ async def test_alert_card_is_schema_2_0_without_note(mock_client):
     els = card["body"]["elements"]
     assert "elements" not in card
     assert all(e.get("tag") != "note" for e in els)
-    assert any("订单号: ORD_1" in e.get("content", "") for e in els)
+    assert any("订单号：ORD_1" in e.get("content", "") for e in els)
+
+
+@pytest.mark.asyncio
+async def test_order_filled_uses_fullwidth_label_colons(mock_client):
+    """2026-12-29：成交卡标签冒号统一全角（13:10 实发卡 `订单号:` 半角命中）。"""
+    await _service().send_order_filled(
+        {
+            "direction": "BUY",
+            "ts_code": "002049.SZ",
+            "account_id": "SIM_001",
+            "price": 53.91,
+            "quantity": 900,
+            "amount": 48519.0,
+            "commission": 14.56,
+            "tax": 0.0,
+            "order_id": "ORD_bbe7f5c6556c",
+        }
+    )
+    card = mock_client.post.call_args.kwargs["json"]["card"]
+    els = card["body"]["elements"]
+    md = els[0]["content"]
+    assert "**账户**：模拟盘（SIM_001）" in md
+    assert "**成交价**：¥53.91" in md
+    assert "**: " not in md
+    note = "".join(e.get("content", "") for e in els if e.get("tag") == "markdown")
+    assert "订单号：ORD_bbe7f5c6556c" in note
+    assert "订单号: " not in note
