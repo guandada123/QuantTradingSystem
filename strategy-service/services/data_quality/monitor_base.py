@@ -1,6 +1,7 @@
 """数据质量监控器基础 mixin：时间、规则初始化与交易日历判定。"""
 
 from datetime import date, datetime
+from typing import Any
 
 from shared.trading_calendar import is_trading_time, to_beijing
 
@@ -78,6 +79,9 @@ class _MonitorBase(_DataQualityMonitorContract):
         ]
         self.last_check_time: datetime | None = None
         self.last_update: dict[str, datetime] = {}
+        # 日级横截面样本提供者（可注入测试）：返回 [{code,trade_date,open,high,low,close,volume,amount}]
+        self.cross_section_provider: Any = None
+        self.enable_cross_section_db: bool = True
         # 初始化所有规则的数据新鲜度时间戳为当前时间，避免启动时因"从未更新"全部扣分
         for rule in self.rules:
             self.last_update[rule.source] = self._now()

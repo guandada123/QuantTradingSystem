@@ -525,7 +525,7 @@ class TestRunCheck:
         assert "trading_day" in results
         assert "checks" in results
         assert "overall_score" in results
-        assert len(results["checks"]) == 2 + 5  # 2 source + 5 rules
+        assert len(results["checks"]) == 2 + 5 + 1  # 2 source + 5 rules + 1 日级横截面
         assert 0 <= results["overall_score"] <= 100
         assert monitor.last_check_time is not None
 
@@ -593,8 +593,10 @@ class TestRunCheckPassedConsistency:
         results = await monitor.run_check()
 
         assert results["overall_score"] == 25  # 100 - 5*15
-        assert self._passed_count(results) == 2  # 仅 2 条 source_online 通过
-        assert len(results["checks"]) == 7
+        assert (
+            self._passed_count(results) == 3
+        )  # 2 条 source_online + 1 横截面（skipped 默认不扣分）通过
+        assert len(results["checks"]) == 8
 
     @pytest.mark.asyncio
     async def test_all_fresh_yields_full_pass(self):
@@ -606,7 +608,7 @@ class TestRunCheckPassedConsistency:
         results = await monitor.run_check()
 
         assert results["overall_score"] == 100
-        assert self._passed_count(results) == 7
+        assert self._passed_count(results) == 8
 
     @pytest.mark.asyncio
     async def test_every_check_carries_passed_key(self):
@@ -641,7 +643,7 @@ class TestRunCheckPassedConsistency:
         results = await monitor.run_check()
 
         assert results["overall_score"] == 80  # 100 - 2*10
-        assert self._passed_count(results) == 5  # 仅 5 条 freshness 通过
+        assert self._passed_count(results) == 6  # 5 条 freshness + 1 横截面通过
 
 
 # ============================================================
@@ -1072,3 +1074,76 @@ class TestPriceSanity:
         rep3 = audit_bars(surge)
         assert rep3["jumps"], "超阈值跳变没被报出来"
         assert rep3["ok"] is True, "跳变不该被当成硬错误剔除"
+
+
+# ============================================================
+# 日级横截面体检（2026-12-30，disc-20261224-01）
+# ============================================================
+class TestCrossSectionCheck:
+    """换源日量能 ×100 / 覆盖度塌方 / OHLC 矛盾必须在 run_check 产出 fail 检查项并扣分。"""
+
+    @staticmethod
+    def _rows(days: int = 21, n_stocks: int = 10, last_volume_mult: float = 1.0) -> list[dict]:
+        rows = []
+        for d in range(days):
+            date_str = f"2026-11-{d + 1:02d}" if d < 30 else f"2026-12-{d - 29:02d}"
+            is_last = d == days - 1
+            for i in range(n_stocks):
+                vol = 100.0 * (last_volume_mult if is_last else 1.0)
+                rows.append(
+                    {
+                        "code": f"60000{i}",
+                        "trade_date": date_str,
+                        "open": 10.0,
+                        "high": 10.5,
+                        "low": 9.8,
+                        "close": 10.2,
+                        "volume": vol,
+                        "amount": 1020.0,
+                    }
+                )
+        return rows
+
+    @staticmethod
+    def _monitor(rows):
+        monitor = DataQualityMonitor()
+        monitor.check_data_source_online = AsyncMock(return_value=True)
+        monitor.check_freshness = AsyncMock(return_value=(True, 30.0))
+        monitor.cross_section_provider = lambda: rows
+        return monitor
+
+    @pytest.mark.asyncio
+    async def test_volume_switch_day_fails_and_deducts(self):
+        monitor = self._monitor(self._rows(last_volume_mult=100.0))
+        results = await monitor.run_check()
+        cs = [c for c in results["checks"] if c.get("type") == "cross_section"][0]
+        assert cs["passed"] is False and cs["level"] == "fail"
+        assert cs["volume_ratio"] >= 4.0 and cs["baseline_volume_ratio"] >= 3.0
+        assert any("volume_ratio" in r for r in cs["reasons"])
+        assert results["overall_score"] < 100
+        assert results["cross_section"]["level"] == "fail"
+
+    @pytest.mark.asyncio
+    async def test_normal_cross_section_passes(self):
+        monitor = self._monitor(self._rows(last_volume_mult=1.0))
+        results = await monitor.run_check()
+        cs = [c for c in results["checks"] if c.get("type") == "cross_section"][0]
+        assert cs["passed"] is True and cs["level"] == "pass"
+        assert results["overall_score"] == 100
+
+    @pytest.mark.asyncio
+    async def test_amount_zero_jump_and_ohlc_bad_and_low_coverage(self):
+        rows = self._rows()
+        # 最后一天：8/10 行 amount=0（跳增 80pp）+ 1 行 OHLC 矛盾 + 只保留 5 行（coverage≈0.5）
+        last_rows = [r for r in rows if r["trade_date"] == "2026-11-21"]
+        rows = [r for r in rows if r["trade_date"] != "2026-11-21"]
+        last_rows = last_rows[:5]
+        for r in last_rows[:4]:
+            r["amount"] = 0.0
+        last_rows[0]["high"] = 1.0  # high < open/close → ohlc_bad
+        rows.extend(last_rows)
+        res = DataQualityMonitor.evaluate_cross_section(rows)
+        assert res["level"] == "fail" and res["passed"] is False
+        joined = "；".join(res["reasons"])
+        assert "amount_zero_ratio" in joined and "coverage" in joined and "ohlc_bad" in joined
+        assert res["amount_zero_ratio"] >= 0.2 and res["ohlc_bad"] == 1 and res["coverage"] < 0.95

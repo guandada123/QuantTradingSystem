@@ -53,6 +53,9 @@ class _DataQualityMonitorContract:
     ) -> int:
         raise NotImplementedError
 
+    async def check_cross_section(self) -> dict:
+        raise NotImplementedError
+
     async def run_check(self) -> dict:
         raise NotImplementedError
 

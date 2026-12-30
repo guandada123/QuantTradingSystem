@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta
+from statistics import median
 from typing import Any
 
 from .contracts import _DataQualityMonitorContract
@@ -63,6 +64,173 @@ class _MonitorChecksMixin(_DataQualityMonitorContract):
 
         return anomalies
 
+    # ── 日级横截面体检（2026-12-30，disc-20261224-01）──────────────────────
+    # 病根：逐行单位校验 + 单序列 Z-score 抓不到「整批数据性质变了」（换源日量能
+    # 100× 跳变、批量缺数、OHLC 自相矛盾）。本项对比「最新交易日横截面」与「前一日 /
+    # 近 20 日基线」，阈值：volume_ratio 较前日中位数 warn≥2.5×/fail≥4.0× 且超
+    # 20 日基线 ≥2×/≥3×；amount_zero_ratio 跳增 ≥20pp；coverage<0.95；ohlc_bad>0。
+    @staticmethod
+    def evaluate_cross_section(rows: list[dict] | None) -> dict:
+        """纯函数：输入日线横截面行（code/trade_date/open/high/low/close/volume/amount）。"""
+        base = {
+            "type": "cross_section",
+            "source": "daily_quote",
+            "passed": True,
+            "level": "pass",
+            "deduction": 0,
+            "status": "ok",
+            "reasons": [],
+        }
+        if not rows:
+            base.update(status="skipped", reason="横截面样本不可用（不扣分，不假装通过数据质量）")
+            return base
+        by_date: dict[str, list[dict]] = {}
+        for r in rows:
+            d = str(r.get("trade_date") or "")
+            if not d:
+                continue
+            by_date.setdefault(d, []).append(r)
+        dates = sorted(by_date)
+        if len(dates) < 2:
+            base.update(status="skipped", reason="交易日不足 2 天，无法做横截面对比")
+            return base
+        cur_d, prev_d = dates[-1], dates[-2]
+        cur, prev = by_date[cur_d], by_date[prev_d]
+        prior_dates = dates[:-1][-20:]
+
+        def med_vol(rows_: list[dict]) -> float | None:
+            vols = [
+                float(r["volume"])
+                for r in rows_
+                if r.get("volume") is not None and float(r["volume"]) > 0
+            ]
+            return float(median(vols)) if vols else None
+
+        cur_med, prev_med = med_vol(cur), med_vol(prev)
+        prior_meds = [m for m in (med_vol(by_date[d]) for d in prior_dates) if m]
+        baseline_med = float(median(prior_meds)) if prior_meds else None
+        volume_ratio = (cur_med / prev_med) if (cur_med and prev_med) else None
+        baseline_ratio = (cur_med / baseline_med) if (cur_med and baseline_med) else None
+
+        def zero_ratio(rows_: list[dict]) -> float:
+            if not rows_:
+                return 0.0
+            bad = sum(1 for r in rows_ if r.get("amount") is None or float(r["amount"]) <= 0)
+            return bad / len(rows_)
+
+        cur_zero, prev_zero = zero_ratio(cur), zero_ratio(prev)
+        zero_jump = cur_zero - prev_zero
+
+        counts = [len(by_date[d]) for d in prior_dates]
+        coverage = (len(cur) / float(median(counts))) if counts and median(counts) > 0 else None
+
+        ohlc_bad = 0
+        for r in cur:
+            try:
+                o, h, low_, c = (float(r[k]) for k in ("open", "high", "low", "close"))
+            except (KeyError, TypeError, ValueError):
+                ohlc_bad += 1
+                continue
+            if h < low_ or h < max(o, c) or low_ > min(o, c):
+                ohlc_bad += 1
+
+        level = "pass"
+        reasons: list[str] = []
+        if volume_ratio is not None and baseline_ratio is not None:
+            if volume_ratio >= 4.0 and baseline_ratio >= 3.0:
+                level = "fail"
+                reasons.append(
+                    f"volume_ratio={volume_ratio:.2f}× 且超 20 日基线 {baseline_ratio:.2f}×（疑似换源/量纲混用）"
+                )
+            elif volume_ratio >= 2.5 and baseline_ratio >= 2.0 and level != "fail":
+                level = "warn"
+                reasons.append(
+                    f"volume_ratio={volume_ratio:.2f}×（超 20 日基线 {baseline_ratio:.2f}×）"
+                )
+        if zero_jump >= 0.20:
+            level = "fail"
+            reasons.append(
+                f"amount_zero_ratio 跳增 {zero_jump * 100:.0f}pp（{prev_zero:.0%}→{cur_zero:.0%}）"
+            )
+        if coverage is not None and coverage < 0.95:
+            level = "fail"
+            reasons.append(
+                f"coverage={coverage:.2f} < 0.95（当日 {len(cur)} 行，基线中位 {median(counts):.0f} 行）"
+            )
+        if ohlc_bad > 0:
+            level = "fail"
+            reasons.append(f"ohlc_bad={ohlc_bad} 行（high/low/open/close 自相矛盾）")
+
+        deduction = 20 if level == "fail" else (10 if level == "warn" else 0)
+        base.update(
+            passed=(level == "pass"),
+            level=level,
+            deduction=deduction,
+            status=level,
+            reasons=reasons,
+            current_date=cur_d,
+            previous_date=prev_d,
+            volume_ratio=round(volume_ratio, 3) if volume_ratio is not None else None,
+            baseline_volume_ratio=round(baseline_ratio, 3) if baseline_ratio is not None else None,
+            amount_zero_ratio=round(cur_zero, 4),
+            amount_zero_ratio_prev=round(prev_zero, 4),
+            amount_zero_jump_pp=round(zero_jump * 100, 1),
+            coverage=round(coverage, 4) if coverage is not None else None,
+            ohlc_bad=ohlc_bad,
+        )
+        return base
+
+    def _default_cross_section_rows(self) -> list[dict] | None:
+        """从 daily_quote 取近 25 个交易日横截面；库不可用返回 None（不阻塞 run_check）。"""
+        try:
+            from models.database import get_db_session
+            from sqlalchemy import text
+
+            with get_db_session() as db:
+                rs = db.execute(
+                    text(
+                        "SELECT ts_code, trade_date, open, high, low, close, volume, amount "
+                        "FROM daily_quote WHERE trade_date IN ("
+                        "SELECT DISTINCT trade_date FROM daily_quote ORDER BY trade_date DESC LIMIT 25)"
+                    )
+                ).fetchall()
+            return [
+                {
+                    "code": r[0],
+                    "trade_date": str(r[1]),
+                    "open": r[2],
+                    "high": r[3],
+                    "low": r[4],
+                    "close": r[5],
+                    "volume": r[6],
+                    "amount": r[7],
+                }
+                for r in rs
+            ]
+        except Exception as e:  # noqa: BLE001 - 探测失败不拖垮巡检，按 skipped 处理
+            logger.warning(f"数据质量: 横截面样本读取失败（按 skipped 处理）: {e}")
+            return None
+
+    async def check_cross_section(self) -> dict:
+        provider = getattr(self, "cross_section_provider", None)
+        rows = None
+        try:
+            if provider is not None:
+                rows = provider()
+            elif getattr(self, "enable_cross_section_db", True):
+                rows = await asyncio.to_thread(self._default_cross_section_rows)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"数据质量: 横截面样本获取异常（按 skipped 处理）: {e}")
+            rows = None
+        res = self.evaluate_cross_section(rows)
+        if res["level"] in ("warn", "fail"):
+            for reason in res["reasons"]:
+                data_anomaly_count.labels(
+                    data_source="daily_quote", anomaly_type="cross_section"
+                ).inc()
+            logger.warning(f"数据质量: 日级横截面体检 {res['level']}：{'；'.join(res['reasons'])}")
+        return res
+
     async def run_check(self) -> dict:
         """运行全部数据质量检查"""
         results: dict[str, Any] = {
@@ -109,7 +277,27 @@ class _MonitorChecksMixin(_DataQualityMonitorContract):
             if penalised:
                 results["overall_score"] -= 15
 
-        # 3. 更新综合质量评分
+        # 3. 日级横截面体检（volume_ratio / amount_zero / coverage / ohlc_bad）
+        cs = await self.check_cross_section()
+        results["checks"].append(cs)
+        results["cross_section"] = {
+            k: cs.get(k)
+            for k in (
+                "level",
+                "status",
+                "reasons",
+                "volume_ratio",
+                "baseline_volume_ratio",
+                "amount_zero_ratio",
+                "amount_zero_ratio_prev",
+                "coverage",
+                "ohlc_bad",
+            )
+        }
+        if cs.get("deduction"):
+            results["overall_score"] -= int(cs["deduction"])
+
+        # 4. 更新综合质量评分
         results["overall_score"] = max(0, min(100, results["overall_score"]))
         for rule in self.rules:
             data_quality_score.labels(data_source=rule.source).set(results["overall_score"])
