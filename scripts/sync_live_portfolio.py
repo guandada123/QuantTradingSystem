@@ -276,26 +276,15 @@ def main() -> int:
             ),
         )
 
-    # 3e. max_drawdown：QTS 快照 ∪ 模拟盘自有历史，按账户取 NAV 序列
+    # 3e. max_drawdown（REAL_001）：QTS 快照取 NAV 序列（SIM_001 已与 Claw 模拟盘解耦，单独在 3e-2 处理）
     cur.execute("SELECT date, data FROM daily_snapshots ORDER BY date")
-    nav_hist: dict[str, list[float]] = {"REAL_001": [], "SIM_001": []}
+    nav_hist: dict[str, list[float]] = {"REAL_001": []}
     for d, data in cur.fetchall():
         accounts = (data or {}).get("accounts") or {}
         for acct in list(nav_hist):
             v = accounts.get(acct)
             if v is not None:
                 nav_hist[acct].append(float(v))
-
-    if sim:
-        ds = sim.get("daily_snapshot") or {}
-        sim_hist = []
-        for k in sorted(ds.keys()):
-            v = ds[k].get("total_asset")
-            if v is not None:
-                sim_hist.append(float(v))
-        # 模拟盘自有历史更完整：若今天的值与 QTS 快照末值一致则复用，避免重复点
-        if sim_hist and nav_hist["SIM_001"] and sim_hist[-1] == nav_hist["SIM_001"][-1]:
-            nav_hist["SIM_001"] = sim_hist
 
     for acct, navs in nav_hist.items():
         mdd = max_drawdown_from_navs(navs)
@@ -307,6 +296,39 @@ def main() -> int:
             (mdd, acct),
         )
         print(f"  {acct} max_drawdown = {mdd:.2%}（NAV {len(navs)} 个点）")
+
+    # 3e-2. SIM_001（2026-12-20 起为 QTS 自营模拟盘）：按日把 accounts.total_assets 累积到
+    # daily_snapshots.data.sim001_qts_nav（独立干净序列，不混入旧 Claw NAV），并据此回算 max_drawdown。
+    # 2026-12-31 补：此前停写 SIM_001 后无人写 NAV/回撤，accounts.max_drawdown 停留在旧值 0.0608。
+    cur.execute("SELECT data->'sim001_qts_nav' FROM daily_snapshots ORDER BY date")
+    qts_nav: dict[str, float] = {}
+    for (hist,) in cur.fetchall():
+        if isinstance(hist, dict):
+            for k, v in hist.items():
+                if v is not None:
+                    qts_nav[str(k)] = float(v)
+    cur.execute("SELECT total_assets FROM accounts WHERE account_id = 'SIM_001'")
+    row = cur.fetchone()
+    if row and row[0] is not None:
+        qts_nav[today] = float(row[0])
+        payload_nav = json.dumps({"sim001_qts_nav": qts_nav})
+        cur.execute(
+            "INSERT INTO daily_snapshots (date, data) VALUES (%s, %s::jsonb) "
+            "ON CONFLICT (date) DO UPDATE SET "
+            "data = daily_snapshots.data || %s::jsonb, updated_at = NOW()",
+            (today, payload_nav, payload_nav),
+        )
+        navs_q = [qts_nav[k] for k in sorted(qts_nav)]
+        mdd_q = max_drawdown_from_navs(navs_q)
+        if mdd_q is None:
+            mdd_q = 0.0  # 仅 1 个点：自起点以来无回撤
+        cur.execute(
+            "UPDATE accounts SET max_drawdown = %s, updated_at = NOW() WHERE account_id = 'SIM_001'",
+            (mdd_q,),
+        )
+        print(
+            f"  SIM_001(QTS) max_drawdown = {mdd_q:.2%}（NAV {len(navs_q)} 个点，序列从 2026-12-31 起）"
+        )
 
     conn.commit()
 
@@ -323,7 +345,7 @@ def main() -> int:
 
     print(
         f"已写库 | 实盘持仓 {len(live_rows)} 行 | 实盘日收益率 {live_day_ratio} | "
-        f"回撤样本 REAL {len(nav_hist['REAL_001'])} / SIM {len(nav_hist['SIM_001'])} 个点"
+        f"回撤样本 REAL {len(nav_hist['REAL_001'])} / SIM(QTS) {len(qts_nav)} 个点"
     )
     return 0
 
