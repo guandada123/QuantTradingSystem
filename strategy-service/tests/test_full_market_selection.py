@@ -216,10 +216,9 @@ def test_paper_plan_rebalance_sells_non_selected_first_then_buys_equal_split():
     assert directions == ["SELL", "BUY", "BUY"]  # 卖单必须在买单之前
     sell = plan["orders"][0]
     assert (sell["ts_code"], sell["quantity"], sell["reason"]) == ("000009.SZ", 900, "rotation_out")
-    # 回款 = 9000 − 佣金 5（0.03% 不足 5 按 5）− 印花税 4.5 = 8990.5；可用 2000 + 8990.5 = 10990.5
-    # 等分 2 只 → 每只 5495.25 → 10 元价可买 5 手（5000 + 5 ≤ 5495.25）
-    budget = plan["context"]["per_buy_budget"]
-    assert budget == round((2000.0 + (9000.0 - 5.0 - 4.5)) / 2, 2)
+    # 等权目标：权益 12000 / 2 只 = 每只 6000 → 10 元价目标 600 股；
+    # 回款 9000−5−4.5=8990.5，可用 2000+8990.5=10990.5 < 12013.6 → 等比缩到 0.9149 → 500 股/只
+    assert plan["context"]["per_buy_budget"] == 6000.0
     buys = [o for o in plan["orders"] if o["direction"] == "BUY"]
     assert [(b["ts_code"], b["quantity"]) for b in buys] == [("000001.SZ", 500), ("000002.SZ", 500)]
     assert plan["context"]["rebalance"] is True
@@ -285,3 +284,30 @@ def test_generate_report_exposes_flat_adx_rsi_and_price():
     assert entry["adx"] == 31.5
     assert entry["rsi"] == 62.0
     assert entry["current_price"] == 10.0
+
+
+def test_paper_plan_rebalance_trims_overweight_selected_to_equal_weight():
+    report = {
+        "trade_date": "2026-12-31",
+        "buy": [_paper_entry("000001.SZ", selected=True), _paper_entry("000002.SZ", selected=True)],
+        "sell": [],
+        "selection": {"universe": "all", "top_n": 5, "selected": ["000001.SZ", "000002.SZ"]},
+    }
+    plan = build_paper_plan(
+        report,
+        total_assets=100000.0,
+        available_cash=5000.0,
+        positions=[
+            _held_pos("000001.SZ", 8000, price=10.0)
+        ],  # 等权目标 50% = 5000 股 → 超配 3000 股
+        orders_today=[],
+        breadth=None,
+        lifecycle_status=None,
+    )
+    first = plan["orders"][0]
+    assert (first["direction"], first["ts_code"], first["quantity"]) == ("SELL", "000001.SZ", 3000)
+    assert first["reason"] == "trim_to_equal_weight"
+    assert first["target_shares"] == 5000 and first["held_shares"] == 8000
+    buys = [o for o in plan["orders"] if o["direction"] == "BUY"]
+    assert buys and buys[0]["ts_code"] == "000002.SZ"
+    assert 0 < buys[0]["quantity"] <= 5000  # 受可用资金等比缩放

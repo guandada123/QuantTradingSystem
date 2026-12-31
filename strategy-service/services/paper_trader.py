@@ -127,11 +127,12 @@ def build_paper_plan(
 ) -> dict[str, Any]:
     """纯计划函数（不触网/不写库）：按「不做限制」规则生成模拟盘下单计划与跳过原因。
 
-    2026-12-31（用户确认「入选 top5 等权调仓、卖出非入选旧持仓」）：
-      当报告带 selection.selected（全市场选股）时进入调仓模式——
-      1) 先卖：持有但不在 selected 的仓位全部卖出（T+1 保护、整手）；
-      2)  Inde 再买：把「现金 + 卖出预估回款」在 selected 的 BUY 候选间等分买入；
-      3) orders 顺序 = 卖单在前、买单在后（提交时卖单先成交，回款可用于买单）。
+    2026-12-31 用户确认「入选 top5 等权调仓、卖出非入选旧持仓」：
+      报告带 selection.selected 时进入调仓模式（目标等权，w = min(1/n, 50%)）——
+      1) 卖：不在入选名单的持仓全部卖出（T+1 保护、整手）；
+      2) 减：入选但持有超过等权目标的仓位，减到目标股数（T+1 保护）；
+      3) 买：入选但低于目标的缺口按等权目标买入（现金 + 卖出预估回款；不够时等比缩放）；
+      4) orders 顺序 = 卖单在前、买单在后。
       无 selection 的旧报告保持原有行为与顺序不变。
     """
     trade_date = _report_trade_date(report)
@@ -162,10 +163,38 @@ def build_paper_plan(
         selected_codes = [str(c) for c in selection["selected"] if c]
     rebalance = bool(selected_codes)
 
-    # ---- 调仓模式第一步：卖出不在入选名单里的旧持仓（T+1 当日买入跳过） ----
-    sell_proceeds = 0.0
+    def _sell_reason_proceeds(amount: float) -> tuple[float, float]:
+        commission = _buy_commission(amount)
+        tax = amount * 0.0005  # 卖出印花税 0.05% 估算，最终以 execution-service 成交为准
+        return commission, tax
+
     if rebalance:
         selected_set = set(selected_codes)
+        # 选中标的与等权目标股数（w = min(1/n, 50%)）
+        selected: list[tuple[str, float, Mapping[str, Any]]] = []
+        for entry in report.get("buy") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            ts = str(entry.get("ts_code") or "")
+            if not ts:
+                continue
+            if entry.get("selected") is False or ts not in selected_set:
+                _skip(ts, "BUY", "not_selected")
+                continue
+            price = _entry_price(entry)
+            if price is None:
+                _skip(ts, "BUY", "price_missing")
+                continue
+            selected.append((ts, price, entry))
+        n_sel = len(selected)
+        weight = min(1.0 / n_sel, 0.5) if n_sel else 0.0
+        target_amount = equity * weight
+        targets: dict[str, int] = {
+            ts: int(target_amount // (price * LOT_SIZE)) * LOT_SIZE for ts, price, _ in selected
+        }
+        sell_proceeds = 0.0
+
+        # 1) 非入选持仓清仓
         for ts_code, pos in held.items():
             if ts_code in selected_set:
                 continue
@@ -186,8 +215,7 @@ def build_paper_plan(
                 continue
             qty = (qty_available // LOT_SIZE) * LOT_SIZE
             amount = price * qty
-            commission = _buy_commission(amount)
-            tax = amount * 0.0005  # 卖出印花税 0.05% 估算，最终以 execution-service 成交为准
+            commission, tax = _sell_reason_proceeds(amount)
             placed.add((ts_code, "SELL"))
             sell_proceeds += amount - commission - tax
             sell_orders.append(
@@ -204,99 +232,190 @@ def build_paper_plan(
                 }
             )
 
-    # ---- 卖出信号（原规则：报告 sell 列表里持有的仓位整手全卖） ----
-    for entry in report.get("sell") or []:
-        if not isinstance(entry, Mapping):
-            continue
-        ts_code = str(entry.get("ts_code") or "")
-        if not ts_code:
-            continue
-        price = _entry_price(entry)
-        if price is None:
-            _skip(ts_code, "SELL", "price_missing")
-            continue
-        pos = held.get(ts_code)
-        if pos is None:
-            _skip(ts_code, "SELL", "no_position")
-            continue
-        if (ts_code, "SELL") in placed:
-            _skip(ts_code, "SELL", "duplicate_order")
-            continue
-        available_qty = _as_int(pos.get("available_quantity")) or 0
-        if available_qty < LOT_SIZE:
-            _skip(ts_code, "SELL", "available_quantity_insufficient")
-            continue
-        opened = _as_date(pos.get("opened_at"))
-        if opened is None or opened >= trade_date:
-            _skip(ts_code, "SELL", "t1_restricted")
-            continue
-        qty = (available_qty // LOT_SIZE) * LOT_SIZE
-        amount = price * qty
-        commission = _buy_commission(amount)
-        placed.add((ts_code, "SELL"))
-        sell_orders.append(
-            {
-                "ts_code": ts_code,
-                "direction": "SELL",
-                "quantity": qty,
-                "price": round(price, 4),
-                "strategy_name": PAPER_STRATEGY_NAME,
-                "amount": round(amount, 2),
-                "commission": round(commission, 2),
-                "signal_executable": entry.get("executable"),
-            }
+        # 2) 入选但超配：减仓到等权目标
+        for ts_code, price, _entry in selected:
+            pos = held.get(ts_code)
+            if not pos:
+                continue
+            held_qty = _as_int(pos.get("total_quantity")) or 0
+            target_qty = targets.get(ts_code, 0)
+            if held_qty <= target_qty:
+                continue
+            excess = ((held_qty - target_qty) // LOT_SIZE) * LOT_SIZE
+            if excess < LOT_SIZE:
+                continue
+            if (ts_code, "SELL") in placed:
+                _skip(ts_code, "SELL", "duplicate_order")
+                continue
+            available_qty = _as_int(pos.get("available_quantity")) or 0
+            qty = min(excess, (available_qty // LOT_SIZE) * LOT_SIZE)
+            if qty < LOT_SIZE:
+                _skip(ts_code, "SELL", "available_quantity_insufficient")
+                continue
+            opened = _as_date(pos.get("opened_at"))
+            if opened is None or opened >= trade_date:
+                _skip(ts_code, "SELL", "t1_restricted")
+                continue
+            amount = price * qty
+            commission, tax = _sell_reason_proceeds(amount)
+            placed.add((ts_code, "SELL"))
+            sell_proceeds += amount - commission - tax
+            sell_orders.append(
+                {
+                    "ts_code": ts_code,
+                    "direction": "SELL",
+                    "quantity": qty,
+                    "price": round(price, 4),
+                    "strategy_name": PAPER_STRATEGY_NAME,
+                    "amount": round(amount, 2),
+                    "commission": round(commission, 2),
+                    "signal_executable": True,
+                    "reason": "trim_to_equal_weight",
+                    "target_shares": target_qty,
+                    "held_shares": held_qty,
+                }
+            )
+
+        # 3) 买入缺口：target - held（等比缩放以不超可用资金）
+        buy_plan: list[tuple[str, float, Mapping[str, Any], int]] = []
+        for ts_code, price, entry in selected:
+            if (ts_code, "BUY") in placed:
+                _skip(ts_code, "BUY", "duplicate_order")
+                continue
+            held_qty = _as_int((held.get(ts_code) or {}).get("total_quantity")) or 0
+            delta = max(0, targets.get(ts_code, 0) - held_qty)
+            if delta < LOT_SIZE:
+                continue
+            buy_plan.append((ts_code, price, entry, delta))
+        buying_power = cash + max(sell_proceeds, 0.0)
+        total_cost = sum(
+            price * qty * 1.0003 + (5.0 if price * qty <= 5.0 / 0.0003 else 0)
+            for _, price, _, qty in buy_plan
         )
-
-    # ---- BUY：可用资金在本次 BUY 候选间等分，按等分预算整手买入 ----
-    priced_buys: list[tuple[str, float, Mapping[str, Any]]] = []
-    for entry in report.get("buy") or []:
-        if not isinstance(entry, Mapping):
-            continue
-        ts_code = str(entry.get("ts_code") or "")
-        if not ts_code:
-            continue
-        if entry.get("selected") is False:
-            # 全市场选股：未进入前 top_n 的 BUY 候选不下单（旧报告无该字段 → 默认全部可买）
-            _skip(ts_code, "BUY", "not_selected")
-            continue
-        price = _entry_price(entry)
-        if price is None:
-            _skip(ts_code, "BUY", "price_missing")
-            continue
-        if (ts_code, "BUY") in placed:
-            _skip(ts_code, "BUY", "duplicate_order")
-            continue
-        priced_buys.append((ts_code, price, entry))
-
-    buying_power = cash + max(sell_proceeds, 0.0)
-    budget = (buying_power / len(priced_buys)) if priced_buys and buying_power > 0 else 0.0
-    for ts_code, price, entry in priced_buys:
-        lots = max_lots_with_budget(price, min(budget, buying_power))
-        if lots < 1:
-            _skip(ts_code, "BUY", "insufficient_cash", budget=round(budget, 2))
-            continue
-        shares = lots * LOT_SIZE
-        amount = price * shares
-        commission = _buy_commission(amount)
-        buying_power -= amount + commission
-        placed.add((ts_code, "BUY"))
-        buy_orders.append(
-            {
-                "ts_code": ts_code,
-                "direction": "BUY",
-                "quantity": shares,
-                "price": round(price, 4),
-                "strategy_name": PAPER_STRATEGY_NAME,
-                "amount": round(amount, 2),
-                "commission": round(commission, 2),
-                "signal_executable": entry.get("executable"),
-                "sizing": {"budget": round(budget, 2), "lots": lots},
-            }
+        scale = (
+            1.0
+            if total_cost <= buying_power or total_cost == 0
+            else max(0.0, buying_power / total_cost)
         )
+        for ts_code, price, entry, delta in buy_plan:
+            qty = int(delta * scale // LOT_SIZE) * LOT_SIZE
+            if qty < LOT_SIZE:
+                _skip(ts_code, "BUY", "insufficient_cash", budget=round(target_amount, 2))
+                continue
+            amount = price * qty
+            commission = _buy_commission(amount)
+            if amount + commission > buying_power:
+                _skip(ts_code, "BUY", "insufficient_cash", budget=round(target_amount, 2))
+                continue
+            buying_power -= amount + commission
+            placed.add((ts_code, "BUY"))
+            buy_orders.append(
+                {
+                    "ts_code": ts_code,
+                    "direction": "BUY",
+                    "quantity": qty,
+                    "price": round(price, 4),
+                    "strategy_name": PAPER_STRATEGY_NAME,
+                    "amount": round(amount, 2),
+                    "commission": round(commission, 2),
+                    "signal_executable": entry.get("executable"),
+                    "sizing": {
+                        "target_amount": round(target_amount, 2),
+                        "target_shares": targets.get(ts_code, 0),
+                        "lots": qty // LOT_SIZE,
+                    },
+                }
+            )
+        budget = round(target_amount, 2) if n_sel else 0.0
+        cash = buying_power
+        orders = sell_orders + buy_orders
+    else:
+        # ───── 旧口径（无 selection）：买（现金等分）→ 卖（报告 sell 列表） ─────
+        priced_buys: list[tuple[str, float, Mapping[str, Any]]] = []
+        for entry in report.get("buy") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            ts_code = str(entry.get("ts_code") or "")
+            if not ts_code:
+                continue
+            if entry.get("selected") is False:
+                _skip(ts_code, "BUY", "not_selected")
+                continue
+            price = _entry_price(entry)
+            if price is None:
+                _skip(ts_code, "BUY", "price_missing")
+                continue
+            if (ts_code, "BUY") in placed:
+                _skip(ts_code, "BUY", "duplicate_order")
+                continue
+            priced_buys.append((ts_code, price, entry))
 
-    # 调仓模式：卖单在前（先回款再买）；旧报告维持 买单→卖单 的原顺序
-    orders = (sell_orders + buy_orders) if rebalance else (buy_orders + sell_orders)
-    cash = buying_power
+        budget = (cash / len(priced_buys)) if priced_buys and cash > 0 else 0.0
+        for ts_code, price, entry in priced_buys:
+            lots = max_lots_with_budget(price, min(budget, cash))
+            if lots < 1:
+                _skip(ts_code, "BUY", "insufficient_cash", budget=round(budget, 2))
+                continue
+            shares = lots * LOT_SIZE
+            amount = price * shares
+            commission = _buy_commission(amount)
+            cash -= amount + commission
+            placed.add((ts_code, "BUY"))
+            buy_orders.append(
+                {
+                    "ts_code": ts_code,
+                    "direction": "BUY",
+                    "quantity": shares,
+                    "price": round(price, 4),
+                    "strategy_name": PAPER_STRATEGY_NAME,
+                    "amount": round(amount, 2),
+                    "commission": round(commission, 2),
+                    "signal_executable": entry.get("executable"),
+                    "sizing": {"budget": round(budget, 2), "lots": lots},
+                }
+            )
+
+        for entry in report.get("sell") or []:
+            if not isinstance(entry, Mapping):
+                continue
+            ts_code = str(entry.get("ts_code") or "")
+            if not ts_code:
+                continue
+            price = _entry_price(entry)
+            if price is None:
+                _skip(ts_code, "SELL", "price_missing")
+                continue
+            pos = held.get(ts_code)
+            if pos is None:
+                _skip(ts_code, "SELL", "no_position")
+                continue
+            if (ts_code, "SELL") in placed:
+                _skip(ts_code, "SELL", "duplicate_order")
+                continue
+            available_qty = _as_int(pos.get("available_quantity")) or 0
+            if available_qty < LOT_SIZE:
+                _skip(ts_code, "SELL", "available_quantity_insufficient")
+                continue
+            opened = _as_date(pos.get("opened_at"))
+            if opened is None or opened >= trade_date:
+                _skip(ts_code, "SELL", "t1_restricted")
+                continue
+            qty = (available_qty // LOT_SIZE) * LOT_SIZE
+            placed.add((ts_code, "SELL"))
+            sell_orders.append(
+                {
+                    "ts_code": ts_code,
+                    "direction": "SELL",
+                    "quantity": qty,
+                    "price": round(price, 4),
+                    "strategy_name": PAPER_STRATEGY_NAME,
+                    "amount": round(price * qty, 2),
+                    "commission": round(_buy_commission(price * qty), 2),
+                    "signal_executable": entry.get("executable"),
+                }
+            )
+        orders = buy_orders + sell_orders
+        sell_proceeds = 0.0
 
     return {
         "trade_date": trade_date.isoformat(),
@@ -310,10 +429,10 @@ def build_paper_plan(
             "available_cash_start": cash_start,
             "available_cash_end": round(max(cash, 0.0), 2),
             "held_count": len(held),
-            "buy_candidates": len(priced_buys),
+            "buy_candidates": len(selected) if rebalance else len(buy_orders),
             "per_buy_budget": round(budget, 2),
             "rebalance": rebalance,
-            "sell_proceeds_estimate": round(sell_proceeds, 2),
+            "sell_proceeds_estimate": round(sell_proceeds, 2) if rebalance else 0.0,
         },
     }
 
