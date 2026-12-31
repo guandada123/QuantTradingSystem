@@ -441,7 +441,9 @@ def test_live_pipeline_calls_paper_trading_when_enabled(tmp_path, monkeypatch):
         ),
     )
     out = tmp_path / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 0
     assert len(paper_calls) == 1
     captured_report, kwargs = paper_calls[0]

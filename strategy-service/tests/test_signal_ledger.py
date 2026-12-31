@@ -316,7 +316,9 @@ def test_live_pipeline_main_calls_ledger_and_survives_failure(tmp_path, monkeypa
         lambda report: calls.append(report) or {"status": "ok", "inserted": 1, "skipped": 0},
     )
     out = tmp_path / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 0
     assert len(calls) == 1
     assert calls[0]["buy"][0]["ts_code"] == "000001.SZ"
@@ -328,6 +330,8 @@ def test_live_pipeline_main_calls_ledger_and_survives_failure(tmp_path, monkeypa
 
     monkeypatch.setattr(signal_ledger, "persist_report_signals", explode)
     out2 = tmp_path / "sig2.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out2)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out2)]
+    )
     assert live.main() == 0
     assert out2.exists()

@@ -91,7 +91,9 @@ def test_live_pipeline_fallback_adds_optimized_pool_stocks(tmp_path, monkeypatch
     )
     monkeypatch.setattr(paper_trader, "is_paper_trading_enabled", lambda env=None: False)
     out = tmp_path / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 0
     report = json.loads(out.read_text(encoding="utf-8"))
     codes = sorted(entry["ts_code"] for entry in report["all"])

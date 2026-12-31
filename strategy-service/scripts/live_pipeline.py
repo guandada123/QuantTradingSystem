@@ -9,7 +9,8 @@
   5. 合并信号输出 JSON
 
 用法:
-  python3 scripts/live_pipeline.py                          # 默认输出
+  python3 scripts/live_pipeline.py                          # 全市场选股（默认）
+  python3 scripts/live_pipeline.py --universe auto          # 旧口径：Claw 持仓+观察+旧优化池
   python3 scripts/live_pipeline.py --output /tmp/signals.json
   python3 scripts/live_pipeline.py --stocks 600498.SH,002049.SZ  # 指定股票
 """
@@ -24,7 +25,8 @@ import os
 import sys
 import urllib.request
 from collections.abc import Callable
-from datetime import date, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TypeVar
 
@@ -273,12 +275,153 @@ def build_stock_list(snapshot: dict | None = None) -> list[dict]:
 
 
 # ============================================================
+# 1b. 全市场选股（2026-12-31）
+# ============================================================
+# 背景：候选池原本 = Claw 模拟盘持仓 + 观察列表，不足 5 只时从旧参数池
+# （stock_vwm_params.json，22 只）按代码字典序补 15 只 → 长期只有 ~16 只。
+# 全市场模式改为：daily_quote 里近 180 个交易日有 ≥60 根日线的全部 A 股，
+# 剔除科创（688/689）、北交（4/8/92 开头）、ETF/基金等非股票代码（按前缀白名单），
+# 名称来自实时行情，剔除 ST / 退市。信号仍为 combo-vwm-bbr；BUY 按 combo_score
+# 降序取前 SELECT_TOP_N 只作为本轮「选股」（report.buy[*].selected）。
+FULL_MARKET_SOURCE = "all_market"
+FULL_MARKET_MIN_BARS = 60
+FULL_MARKET_WINDOW_DAYS = 180
+# 沪深主板 + 中小板 + 创业板（含 302）；科创 688/689 与北交 4/8/92 不在白名单
+FULL_MARKET_STOCK_PREFIXES = (
+    "000",
+    "001",
+    "002",
+    "003",
+    "300",
+    "301",
+    "302",
+    "600",
+    "601",
+    "603",
+    "605",
+)
+SELECT_TOP_N = 5
+
+
+def is_full_market_stock_code(ts_code: str) -> bool:
+    """是否纳入全市场股票池（按代码前缀白名单；科创/北交/ETF 一律 False）。"""
+    return str(ts_code or "").startswith(FULL_MARKET_STOCK_PREFIXES)
+
+
+def is_risk_name(name: str) -> bool:
+    """ST / *ST / 退市整理期股票（名称来自行情简称）。"""
+    text = str(name or "").upper()
+    return "ST" in text or "退" in text
+
+
+def _combo_score(sig_data: dict) -> float:
+    """combo-vwm-bbr 默认权重下的得分：0.6*VWM + 0.4*BBR（BBR 卖出按 0.3 打折）。
+
+    BUY 档位：VWM1+BBR1=1.0 > VWM1+BBR0=0.6 > VWM1+BBR-1=0.48 > VWM0+BBR1=0.4。
+    """
+    vwm = int((sig_data.get("vwm") or {}).get("signal", 0) or 0)
+    bbr = int((sig_data.get("bbr") or {}).get("signal", 0) or 0)
+    effective_bbr = bbr if bbr >= 0 else -abs(bbr) * 0.3
+    return round(0.6 * vwm + 0.4 * effective_bbr, 4)
+
+
+def build_full_market_stock_list() -> list[dict]:
+    """全市场股票池：daily_quote 近 180 个交易日 ≥60 根日线的 A 股（已按前缀过滤）。"""
+    engine = get_engine()
+    query = text(
+        """
+        SELECT ts_code
+        FROM daily_quote
+        WHERE trade_date >= :cutoff
+        GROUP BY ts_code
+        HAVING COUNT(*) >= :min_bars
+        """
+    )
+    with engine.connect() as conn:
+        latest = conn.execute(text("SELECT max(trade_date) FROM daily_quote")).scalar()
+        if latest is None:
+            return []
+        cutoff = date.fromisoformat(str(latest)[:10]) - timedelta(days=FULL_MARKET_WINDOW_DAYS)
+        rows = conn.execute(query, {"cutoff": cutoff, "min_bars": FULL_MARKET_MIN_BARS}).fetchall()
+    codes = [r[0] for r in rows]
+    stocks = []
+    for code in sorted(set(codes)):
+        if not is_full_market_stock_code(code):
+            continue
+        stocks.append({"ts_code": code, "name": code, "source": FULL_MARKET_SOURCE})
+    return stocks
+
+
+# ============================================================
 # 2. 实时行情获取
 # ============================================================
 
 
+_QUOTE_BATCH_SIZE = 100
+_QUOTE_FETCH_WORKERS = 6
+
+
+def _parse_quote_text(raw: str, code_map: dict[str, str], out: dict) -> None:
+    """解析腾讯行情文本行，写入 out（键为 ts_code）。"""
+    for line in raw.strip().split("\n"):
+        line = line.strip()
+        if not line or '="' not in line:
+            continue
+        try:
+            content = line.split('="', 1)[1]
+            if content.endswith('";'):
+                content = content[:-2]
+            fields = content.split("~")
+            if len(fields) < 40:
+                continue
+            # 行格式为 v_sh600519="1~贵州茅台~..."; fields[0] 是类型标志("1")，不是 symbol。
+            # symbol 在赋值前缀 v_<market><code> 里（与 code_map 的 key 一致）。
+            prefix = line.split("=", 1)[0].strip()
+            sym = prefix[2:].lower() if prefix.startswith("v_") else prefix.lower()
+            ts_code = code_map.get(sym)
+            if not ts_code:
+                logger.debug("实时行情符号未匹配，跳过: %s", sym)
+                continue
+            out[ts_code] = {
+                "name": fields[1],
+                "current_price": float(fields[3]) if fields[3] else 0,
+                "prev_close": float(fields[4]) if fields[4] else 0,
+                "open": float(fields[5]) if fields[5] else 0,
+                "volume": int(fields[6]) if fields[6] else 0,
+                "bid": float(fields[9]) if fields[9] else 0,
+                "ask": float(fields[10]) if fields[10] else 0,
+                "high": float(fields[33]) if fields[33] else 0,
+                "low": float(fields[34]) if fields[34] else 0,
+                "change_pct": float(fields[32]) if fields[32] else 0,
+                "amount": float(fields[37]) if fields[37] else 0,
+                "timestamp": datetime.now().isoformat(),
+                # 源时间戳（供应商 quoted time），与上面本地抓取时刻区分开
+                "source_timestamp": _parse_quote_source_time(fields[30]),
+            }
+        except (IndexError, ValueError) as e:
+            logger.debug("批量行情行解析失败，跳过: %s", e)
+            continue
+
+
+def _fetch_quote_batch(batch: list[str], code_map: dict[str, str]) -> dict:
+    out: dict = {}
+    url = _TENCENT_QUOTE_URL.format(",".join(batch))
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read().decode("gbk", errors="ignore")
+        _parse_quote_text(raw, code_map, out)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("批量行情获取失败: %s", e)
+    return out
+
+
 def fetch_realtime_quotes(stocks: list[dict]) -> dict:
-    """批量获取实时行情（腾讯财经 qt.gtimg.cn）"""
+    """批量获取实时行情（腾讯财经 qt.gtimg.cn）。
+
+    2026-12-31 全市场选股：单批 30→100、多批 6 线程并发。
+    4700+ 只串行 ~120s → 并发 ~15s；sim_signal_advisor 调管线超时 60s，必须压住。
+    """
     symbols = []
     code_map = {}
     for s in stocks:
@@ -287,56 +430,18 @@ def fetch_realtime_quotes(stocks: list[dict]) -> dict:
         symbols.append(symbol)
         code_map[symbol] = ts
 
-    results = {}
-    batch_size = 30
-    for i in range(0, len(symbols), batch_size):
-        batch = symbols[i : i + batch_size]
-        url = _TENCENT_QUOTE_URL.format(",".join(batch))
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                raw = resp.read().decode("gbk", errors="ignore")
-                for line in raw.strip().split("\n"):
-                    line = line.strip()
-                    if not line or '="' not in line:
-                        continue
-                    try:
-                        content = line.split('="', 1)[1]
-                        if content.endswith('";'):
-                            content = content[:-2]
-                        fields = content.split("~")
-                        if len(fields) < 40:
-                            continue
-                        # 行格式为 v_sh600519="1~贵州茅台~..."; fields[0] 是类型标志("1")，不是 symbol。
-                        # symbol 在赋值前缀 v_<market><code> 里（与 code_map 的 key 一致）。
-                        prefix = line.split("=", 1)[0].strip()
-                        sym = prefix[2:].lower() if prefix.startswith("v_") else prefix.lower()
-                        ts_code = code_map.get(sym)
-                        if not ts_code:
-                            logger.debug("实时行情符号未匹配，跳过: %s", sym)
-                            continue
-                        results[ts_code] = {
-                            "name": fields[1],
-                            "current_price": float(fields[3]) if fields[3] else 0,
-                            "prev_close": float(fields[4]) if fields[4] else 0,
-                            "open": float(fields[5]) if fields[5] else 0,
-                            "volume": int(fields[6]) if fields[6] else 0,
-                            "bid": float(fields[9]) if fields[9] else 0,
-                            "ask": float(fields[10]) if fields[10] else 0,
-                            "high": float(fields[33]) if fields[33] else 0,
-                            "low": float(fields[34]) if fields[34] else 0,
-                            "change_pct": float(fields[32]) if fields[32] else 0,
-                            "amount": float(fields[37]) if fields[37] else 0,
-                            "timestamp": datetime.now().isoformat(),
-                            # 源时间戳（供应商 quoted time），与上面本地抓取时刻区分开
-                            "source_timestamp": _parse_quote_source_time(fields[30]),
-                        }
-                    except (IndexError, ValueError) as e:
-                        logger.debug("批量行情行解析失败，跳过: %s", e)
-                        continue
-        except Exception as e:
-            logger.warning("批量行情获取失败: %s", e)
-
+    batches = [
+        symbols[i : i + _QUOTE_BATCH_SIZE] for i in range(0, len(symbols), _QUOTE_BATCH_SIZE)
+    ]
+    results: dict = {}
+    if len(batches) <= 1:
+        for batch in batches:
+            results.update(_fetch_quote_batch(batch, code_map))
+        return results
+    with ThreadPoolExecutor(max_workers=_QUOTE_FETCH_WORKERS) as pool:
+        futures = [pool.submit(_fetch_quote_batch, batch, code_map) for batch in batches]
+        for fut in futures:
+            results.update(fut.result())
     return results
 
 
@@ -531,7 +636,13 @@ def _latest_source_time(quote_map: dict, codes: list[str]) -> str | None:
 
 
 def generate_report(
-    stocks: list[dict], signals: dict, snapshot: dict | None = None, quotes: dict | None = None
+    stocks: list[dict],
+    signals: dict,
+    snapshot: dict | None = None,
+    quotes: dict | None = None,
+    *,
+    universe: str = "auto",
+    top_n: int = SELECT_TOP_N,
 ) -> dict:
     """生成结构化信号报告，现金与标的使用同一份输入快照。
 
@@ -575,6 +686,7 @@ def generate_report(
             "source": s["source"],
             "combo_signal": action,
             "combo_confidence": abs(combo.get("signal", 0)),
+            "combo_score": _combo_score(sig_data),
             "vwm": sig_data.get("vwm", {}),
             "bbr": sig_data.get("bbr", {}),
             "realtime": realtime,
@@ -589,6 +701,23 @@ def generate_report(
             buy_signals.append(entry)
         elif action == "SELL":
             sell_signals.append(entry)
+
+    # 全市场选股：BUY 按（可执行优先 → combo_score 降序 → 代码升序）排名，前 top_n 只标 selected
+    selection: dict | None = None
+    if universe == "all":
+        ranked = sorted(
+            buy_signals,
+            key=lambda e: (0 if e["executable"] else 1, -e["combo_score"], e["ts_code"]),
+        )
+        for rank, entry in enumerate(ranked, 1):
+            entry["rank"] = rank
+            entry["selected"] = bool(entry["executable"] and rank <= top_n)
+        buy_signals = ranked
+        selection = {
+            "universe": "all",
+            "top_n": top_n,
+            "selected": [e["ts_code"] for e in ranked if e["selected"]],
+        }
 
     # 覆盖率只按本次请求的代码集合计（与报价字典取交集，忽略多出来的代码）
     requested = {s["ts_code"] for s in stocks}
@@ -686,6 +815,8 @@ def generate_report(
             if e["source"] == "watchlist"
         ],
     }
+    if selection is not None:
+        report["selection"] = selection
     return report
 
 
@@ -705,8 +836,16 @@ def main() -> int:
     parser.add_argument(
         "--stocks", "-s", default="", help="指定股票代码（逗号分隔），为空则自动从 Claw 读取"
     )
+    parser.add_argument(
+        "--universe",
+        choices=["all", "auto"],
+        default="all",
+        help="候选池：all=全市场选股（默认）；auto=Claw 持仓+观察列表+旧优化池",
+    )
     parser.add_argument("--verbose", "-v", action="store_true", help="详细输出")
     args = parser.parse_args()
+    # --stocks 显式指定时属于手动清单，不做全市场排名/选股
+    universe_mode = args.universe if not args.stocks else "auto"
 
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
@@ -722,6 +861,14 @@ def main() -> int:
             code = normalize_ts_code(code)
             stocks.append({"ts_code": code, "name": code, "source": "manual"})
         logger.info("手动指定 %d 只股票", len(stocks))
+    elif universe_mode == "all":
+        stocks = build_full_market_stock_list()
+        logger.info(
+            "全市场股票池: %d 只（daily_quote 近 %d 天 ≥%d 根日线，剔除科创/北交/ETF）",
+            len(stocks),
+            FULL_MARKET_WINDOW_DAYS,
+            FULL_MARKET_MIN_BARS,
+        )
     else:
         stocks = build_stock_list(snapshot)
         # 如果 Claw 数据不到，从已优化参数列表补充
@@ -749,12 +896,28 @@ def main() -> int:
         logger.error("股票列表为空（Claw 数据不可用且优化池无可用标的），不生成信号，退出码 1")
         return 1
 
-    logger.info("股票列表: %s", [s["ts_code"] for s in stocks])
+    if len(stocks) > 50:
+        logger.info("股票列表: %d 只（省略明细）", len(stocks))
+    else:
+        logger.info("股票列表: %s", [s["ts_code"] for s in stocks])
 
     # 2. 获取实时行情
     logger.info("获取实时行情...")
     quotes = fetch_realtime_quotes(stocks)
     logger.info("  成功获取 %d/%d 只", len(quotes), len(stocks))
+
+    if universe_mode == "all":
+        # 本地 stock_info 为空：股票简称只能从行情取；顺带剔除 ST/*ST/退市
+        kept = []
+        for s in stocks:
+            name = str((quotes.get(s["ts_code"]) or {}).get("name") or "")
+            if is_risk_name(name):
+                continue
+            if name:
+                s["name"] = name
+            kept.append(s)
+        logger.info("剔除 ST/退市 %d 只，剩余 %d 只", len(stocks) - len(kept), len(kept))
+        stocks = kept
 
     # 3. 获取历史数据 → 生成信号
     logger.info("生成策略信号...")
@@ -775,7 +938,7 @@ def main() -> int:
             logger.info("  %s (%s): → %s", ts, s.get("name", ""), action)
 
     # 4. 生成报告
-    report = generate_report(stocks, signals, snapshot, quotes=quotes)
+    report = generate_report(stocks, signals, snapshot, quotes=quotes, universe=universe_mode)
     summary = report["summary"]
     for warning in report["warnings"]:
         logger.warning("%s", warning)
@@ -875,16 +1038,21 @@ def main() -> int:
         summary["total_stocks"],
     )
 
-    # 打印 BUY 信号
+    # 打印 BUY 信号（全市场模式可能上百条，stdout 只列前 20 条）
+    _print_cap = 20
     if report["buy"]:
         print("\n🔴 BUY 信号:")
-        for b in report["buy"]:
+        for b in report["buy"][:_print_cap]:
             print(f"  {b['ts_code']} {b['name']}")
+        if len(report["buy"]) > _print_cap:
+            print(f"  ... 共 {len(report['buy'])} 只，仅打印前 {_print_cap}")
 
     if report["sell"]:
         print("\n🟢 SELL 信号:")
-        for s in report["sell"]:
+        for s in report["sell"][:_print_cap]:
             print(f"  {s['ts_code']} {s['name']}")
+        if len(report["sell"]) > _print_cap:
+            print(f"  ... 共 {len(report['sell'])} 只，仅打印前 {_print_cap}")
 
     # 同步到共享目录（供 Claw 消费）
     shared_dir = Path("/shared/claw_data")

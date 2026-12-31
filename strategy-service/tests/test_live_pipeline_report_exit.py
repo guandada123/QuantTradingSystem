@@ -91,7 +91,9 @@ def test_main_empty_stocks_returns_1_without_output(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "read_claw_snapshot", lambda read_watchlist=True: SNAPSHOT)
     monkeypatch.setattr(live, "build_stock_list", lambda snapshot: [])
     out = tmp_path / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 1
     assert not out.exists()
 
@@ -103,7 +105,9 @@ def test_main_no_valid_signals_returns_2_without_output(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "fetch_realtime_quotes", lambda stocks: {})
     monkeypatch.setattr(live, "fetch_history", lambda ts_code: [])
     out = tmp_path / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 2
     assert not out.exists()
 
@@ -124,7 +128,9 @@ def test_main_partial_valid_signals_returns_0_and_counts_no_data(tmp_path, monke
     )
     monkeypatch.setattr(live, "compute_signals", lambda ts, hist, rt: _valid_combo(1))
     out = tmp_path / "nested" / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 0
     report = json.loads(out.read_text(encoding="utf-8"))
     s = report["summary"]

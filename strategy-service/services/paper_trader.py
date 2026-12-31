@@ -155,6 +155,10 @@ def build_paper_plan(
         ts_code = str(entry.get("ts_code") or "")
         if not ts_code:
             continue
+        if entry.get("selected") is False:
+            # 全市场选股：未进入前 top_n 的 BUY 候选不下单（旧报告无该字段 → 默认全部可买）
+            _skip(ts_code, "BUY", "not_selected")
+            continue
         price = _entry_price(entry)
         if price is None:
             _skip(ts_code, "BUY", "price_missing")

@@ -277,7 +277,9 @@ def test_live_pipeline_calls_evidence_persistence(tmp_path, monkeypatch):
         lambda report: calls.append(report) or {"status": "ok", "inserted": 1, "skipped": 0},
     )
     out = tmp_path / "sig.json"
-    monkeypatch.setattr("sys.argv", ["live_pipeline.py", "--output", str(out)])
+    monkeypatch.setattr(
+        "sys.argv", ["live_pipeline.py", "--universe", "auto", "--output", str(out)]
+    )
     assert live.main() == 0
     assert len(calls) == 1
     assert calls[0]["buy"][0]["ts_code"] == "000001.SZ"
