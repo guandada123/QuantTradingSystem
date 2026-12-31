@@ -180,3 +180,108 @@ def test_paper_plan_treats_missing_selected_as_buyable():
         lifecycle_status=None,
     )
     assert [o["ts_code"] for o in plan["orders"]] == ["000003.SZ"]
+
+
+def _held_pos(ts_code: str, qty: int, *, price: float = 10.0, opened: str = "2026-12-01") -> dict:
+    return {
+        "ts_code": ts_code,
+        "total_quantity": qty,
+        "available_quantity": qty,
+        "opened_at": opened,
+        "cost_price": price,
+        "current_price": price,
+        "market_value": round(price * qty, 2),
+    }
+
+
+def test_paper_plan_rebalance_sells_non_selected_first_then_buys_equal_split():
+    # 调仓模式：持仓 000009 不在 selected → 先卖；回款 + 现金 在 2 只入选股间等分买入
+    report = {
+        "trade_date": "2026-12-31",
+        "generated_at": "2026-12-31T13:10:05",
+        "buy": [_paper_entry("000001.SZ", selected=True), _paper_entry("000002.SZ", selected=True)],
+        "sell": [],
+        "selection": {"universe": "all", "top_n": 5, "selected": ["000001.SZ", "000002.SZ"]},
+    }
+    plan = build_paper_plan(
+        report,
+        total_assets=12000.0,
+        available_cash=2000.0,
+        positions=[_held_pos("000009.SZ", 900, price=10.0)],  # 卖出回款 ≈ 9000 − 2.7 − 4.5
+        orders_today=[],
+        breadth=None,
+        lifecycle_status=None,
+    )
+    directions = [o["direction"] for o in plan["orders"]]
+    assert directions == ["SELL", "BUY", "BUY"]  # 卖单必须在买单之前
+    sell = plan["orders"][0]
+    assert (sell["ts_code"], sell["quantity"], sell["reason"]) == ("000009.SZ", 900, "rotation_out")
+    # 回款 = 9000 − 佣金 5（0.03% 不足 5 按 5）− 印花税 4.5 = 8990.5；可用 2000 + 8990.5 = 10990.5
+    # 等分 2 只 → 每只 5495.25 → 10 元价可买 5 手（5000 + 5 ≤ 5495.25）
+    budget = plan["context"]["per_buy_budget"]
+    assert budget == round((2000.0 + (9000.0 - 5.0 - 4.5)) / 2, 2)
+    buys = [o for o in plan["orders"] if o["direction"] == "BUY"]
+    assert [(b["ts_code"], b["quantity"]) for b in buys] == [("000001.SZ", 500), ("000002.SZ", 500)]
+    assert plan["context"]["rebalance"] is True
+
+
+def test_paper_plan_rebalance_keeps_selected_holdings_and_skips_same_day_sell():
+    report = {
+        "trade_date": "2026-12-31",
+        "buy": [_paper_entry("000001.SZ", selected=True)],
+        "sell": [],
+        "selection": {"universe": "all", "top_n": 5, "selected": ["000001.SZ"]},
+    }
+    plan = build_paper_plan(
+        report,
+        total_assets=5000.0,
+        available_cash=5000.0,
+        positions=[
+            _held_pos("000001.SZ", 100, price=10.0),
+            _held_pos("000009.SZ", 200, price=10.0, opened="2026-12-31"),  # 当日买入 T+1 不可卖
+        ],
+        orders_today=[],
+        breadth=None,
+        lifecycle_status=None,
+    )
+    codes_dirs = [(o["ts_code"], o["direction"]) for o in plan["orders"]]
+    assert ("000009.SZ", "SELL") not in codes_dirs
+    assert ("000001.SZ", "SELL") not in codes_dirs  # 入选持仓不卖
+    reasons = {(s["ts_code"], s["direction"]): s["reason"] for s in plan["skipped"]}
+    assert reasons[("000009.SZ", "SELL")] == "t1_restricted"
+
+
+def test_compute_signals_exposes_indicators_snapshot():
+    history = []
+    for i in range(90):
+        close = 10.0 + i * 0.05
+        history.append(
+            {
+                "trade_date": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}",
+                "open": close - 0.05,
+                "high": close + 0.1,
+                "low": close - 0.1,
+                "close": close,
+                "vol": 1000 + i,
+                "amount": 10000.0,
+            }
+        )
+    out = live.compute_signals("000001.SZ", history, {})
+    ind = out["indicators"]
+    assert set(ind) == {"rsi", "adx"}
+    assert isinstance(ind["rsi"], float) and 0 <= ind["rsi"] <= 100
+    assert isinstance(ind["adx"], float) and ind["adx"] >= 0
+
+
+def test_generate_report_exposes_flat_adx_rsi_and_price():
+    sig = _buy_signal(1, 0)
+    sig["indicators"] = {"adx": 31.5, "rsi": 62.0}
+    stocks = [{"ts_code": "000001.SZ", "name": "000001.SZ", "source": live.FULL_MARKET_SOURCE}]
+    quotes = {"000001.SZ": {"current_price": 10.0, "source_timestamp": "2026-12-31T13:10:00"}}
+    report = live.generate_report(
+        stocks, {"000001.SZ": sig}, SNAPSHOT, quotes=quotes, universe="all"
+    )
+    entry = report["buy"][0]
+    assert entry["adx"] == 31.5
+    assert entry["rsi"] == 62.0
+    assert entry["current_price"] == 10.0

@@ -34,6 +34,7 @@ _SCRIPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_SCRIPT_SERVICE_DIR))
 sys.path.insert(0, str(_SCRIPT_SERVICE_DIR.parent))
 
+from services.indicators import calculate_adx, calculate_rsi
 from services.param_grids import get_stock_params, get_stock_params_status
 from services.signals import generate_signals
 from sqlalchemy import create_engine, text
@@ -551,6 +552,23 @@ def compute_signals(ts_code: str, history: list[dict], realtime: dict) -> dict:
         "latest_sell": sum(1 for s in combo_sig[-10:] if s == -1) if combo_sig else 0,
     }
 
+    # 指标快照（2026-12-31）：R3 规则与投顾 ADX/RSI 过滤需要数值（此前报告只有方向没有读数）。
+    _closes = [float(d["close"]) for d in merged]
+    _highs = [float(d.get("high", d["close"]) or d["close"]) for d in merged]
+    _lows = [float(d.get("low", d["close"]) or d["close"]) for d in merged]
+    try:
+        _rsi = calculate_rsi(_closes, 14)
+        _adx = calculate_adx(_highs, _lows, _closes, 14)[2]
+        _rsi_v = float(_rsi[-1]) if _rsi else float("nan")
+        _adx_v = float(_adx[-1]) if _adx else float("nan")
+    except Exception:  # noqa: BLE001
+        _rsi_v = float("nan")
+        _adx_v = float("nan")
+    results["indicators"] = {
+        "rsi": None if math.isnan(_rsi_v) else round(_rsi_v, 2),
+        "adx": None if math.isnan(_adx_v) else round(_adx_v, 2),
+    }
+
     return results
 
 
@@ -687,6 +705,12 @@ def generate_report(
             "combo_signal": action,
             "combo_confidence": abs(combo.get("signal", 0)),
             "combo_score": _combo_score(sig_data),
+            # 平铺字段（2026-12-31）：投顾脚本 sim_signal_advisor 读 s["adx"]/s["rsi"]/s["current_price"]，
+            # 此前报告只有嵌套结构 → ADX 默认 0 把所有 BUY 拦光。平铺后旧读取端不改也能用。
+            "adx": (sig_data.get("indicators") or {}).get("adx"),
+            "rsi": (sig_data.get("indicators") or {}).get("rsi"),
+            "current_price": realtime.get("current_price"),
+            "current_price_change": realtime.get("change_pct"),
             "vwm": sig_data.get("vwm", {}),
             "bbr": sig_data.get("bbr", {}),
             "realtime": realtime,

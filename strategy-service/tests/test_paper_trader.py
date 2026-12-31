@@ -88,7 +88,8 @@ def _sqlite_engine(*, with_account: bool = True, with_breadth: bool = True):
         conn.execute(
             text(
                 "CREATE TABLE positions (account_id TEXT, ts_code TEXT, total_quantity INTEGER, "
-                "available_quantity INTEGER, opened_at TIMESTAMP)"
+                "available_quantity INTEGER, opened_at TIMESTAMP, cost_price REAL, "
+                "current_price REAL, market_value REAL)"
             )
         )
         conn.execute(

@@ -247,20 +247,18 @@ def main() -> int:
             live_day_ratio,
         ),
     )
-    if sim and sim_assets is not None:
-        cur.execute(
-            "UPDATE accounts SET total_assets = %s, available_cash = %s, market_value = %s, "
-            "updated_at = NOW() WHERE account_id = 'SIM_001'",
-            (sim_assets, sim_cash, sim.get("total_market_value")),
-        )
+    # 2026-12-31 修复：SIM_001 自 2026-12-20 起是 QTS 自己的模拟盘账户（paper_trader 下单，
+    # execution-service 记账）。原实现每天把 Claw 模拟盘（空仓现金 51,133.99）写回 SIM_001，
+    # 会把 QTS 模拟盘真实持仓市值（如 002049 的 48,519）从 accounts 里抹掉 →
+    # total_assets 漏计、可用现金被重置为 Claw 的现金。SIM_001 的 accounts 归 execution-service 管，
+    # 这里不再覆盖（Claw 模拟盘的 NAV 仍写入 daily_snapshots 供历史对照）。
 
     # 3d. daily_snapshots 合并写入（jsonb || 保留既有 key：indices 等）
     today = date.today().isoformat()
     nav_today: dict[str, float] = {}
     if live_total_assets is not None:
         nav_today["REAL_001"] = float(live_total_assets)
-    if sim and sim_assets is not None:
-        nav_today["SIM_001"] = float(sim_assets)
+    # 2026-12-31：不再把 Claw 模拟盘 NAV 写成 SIM_001（两者已是不同账户，混写会污染 max_drawdown 口径）
     if nav_today:
         cur.execute(
             "INSERT INTO daily_snapshots (date, data) VALUES (%s, %s::jsonb) "
