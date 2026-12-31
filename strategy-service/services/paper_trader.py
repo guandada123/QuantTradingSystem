@@ -234,10 +234,10 @@ def build_paper_plan(
 
         # 2) 入选但超配：减仓到等权目标
         for ts_code, price, _entry in selected:
-            pos = held.get(ts_code)
-            if not pos:
+            cur_pos = held.get(ts_code)
+            if not cur_pos:
                 continue
-            held_qty = _as_int(pos.get("total_quantity")) or 0
+            held_qty = _as_int(cur_pos.get("total_quantity")) or 0
             target_qty = targets.get(ts_code, 0)
             if held_qty <= target_qty:
                 continue
@@ -247,12 +247,12 @@ def build_paper_plan(
             if (ts_code, "SELL") in placed:
                 _skip(ts_code, "SELL", "duplicate_order")
                 continue
-            available_qty = _as_int(pos.get("available_quantity")) or 0
+            available_qty = _as_int(cur_pos.get("available_quantity")) or 0
             qty = min(excess, (available_qty // LOT_SIZE) * LOT_SIZE)
             if qty < LOT_SIZE:
                 _skip(ts_code, "SELL", "available_quantity_insufficient")
                 continue
-            opened = _as_date(pos.get("opened_at"))
+            opened = _as_date(cur_pos.get("opened_at"))
             if opened is None or opened >= trade_date:
                 _skip(ts_code, "SELL", "t1_restricted")
                 continue
@@ -385,18 +385,18 @@ def build_paper_plan(
             if price is None:
                 _skip(ts_code, "SELL", "price_missing")
                 continue
-            pos = held.get(ts_code)
-            if pos is None:
+            cur_pos = held.get(ts_code)
+            if cur_pos is None:
                 _skip(ts_code, "SELL", "no_position")
                 continue
             if (ts_code, "SELL") in placed:
                 _skip(ts_code, "SELL", "duplicate_order")
                 continue
-            available_qty = _as_int(pos.get("available_quantity")) or 0
+            available_qty = _as_int(cur_pos.get("available_quantity")) or 0
             if available_qty < LOT_SIZE:
                 _skip(ts_code, "SELL", "available_quantity_insufficient")
                 continue
-            opened = _as_date(pos.get("opened_at"))
+            opened = _as_date(cur_pos.get("opened_at"))
             if opened is None or opened >= trade_date:
                 _skip(ts_code, "SELL", "t1_restricted")
                 continue
