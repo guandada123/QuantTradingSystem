@@ -23,8 +23,8 @@
     **依然不硬编码猜测值**。A股节假日每年由交易所另行公布；一旦误把交易日当休市，
     会导致定时任务漏跑 → 当日数据缺失。「多跑几次无效任务」的代价远小于「漏跑一次」。
     因此（2026-10-11 审计 P1-9 整改后的口径）：
-      · 休市表来自 ``shared/astock_holidays.json``（由用户既有权威源同步，带 year 标记）；
-      · **只在「查询年份 == 文件覆盖年份」时应用**；年份不覆盖（如次年安排未公布）
+      · 休市表来自 ``shared/astock_holidays.json``（由用户既有权威源同步，带 year 标记，支持 "2026-2027" 多年份）；
+      · **只在「查询年份 ∈ 文件覆盖年份」时应用**；年份不覆盖（如次年安排未公布）
         → 本文件失效，回退到「周一至周五」判定（fail-open，宁可多跑）；
       · 仍支持 ``extra_holidays`` 显式注入（可接 akshare ``tool_trade_date_hist_sina``）。
 """
@@ -60,19 +60,48 @@ CN_TZ = ZoneInfo("Asia/Shanghai")
 #: 休市表（覆盖年份内生效；来源见文件内 note 字段）
 HOLIDAYS_PATH = Path(__file__).resolve().parent / "astock_holidays.json"
 
-_holidays_cache: tuple[frozenset[date], int | None] | None = None
+_holidays_cache: tuple[frozenset[date], frozenset[int] | None] | None = None
 
 
-def _load_holidays() -> tuple[frozenset[date], int | None]:
-    """读取休市表 → (日期集合, 覆盖年份)。缺失/损坏一律 fail-open（空集 + None）。"""
+def _parse_covered_years(raw: object) -> frozenset[int] | None:
+    """解析 year 字段 → 覆盖年份集合；无法解析返回 None（fail-open）。
+
+    支持：整数 2026 / 字符串 "2026" / 区间字符串 "2026-2027"（闭区间）。
+    2027-01-02：权威源改为 "2026-2027" 多年份覆盖后同步到 QTS（原实现 int("2026-2027")
+    会抛 ValueError 被吞成 fail-open，等于整表作废）。
+    """
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return frozenset({raw})
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        if "-" in text:
+            start_s, end_s = text.split("-", 1)
+            start, end = int(start_s), int(end_s)
+            if end < start:
+                return None
+            return frozenset(range(start, end + 1))
+        return frozenset({int(text)})
+    except ValueError:
+        return None
+
+
+def _load_holidays() -> tuple[frozenset[date], frozenset[int] | None]:
+    """读取休市表 → (日期集合, 覆盖年份集合)。缺失/损坏/年份不可解析一律 fail-open（空集 + None）。"""
     global _holidays_cache  # noqa: PLW0603 - 进程内单次缓存，避免每次判定读盘
     if _holidays_cache is not None:
         return _holidays_cache
     try:
         data = json.loads(HOLIDAYS_PATH.read_text(encoding="utf-8"))
+        years = _parse_covered_years(data.get("year"))
+        if years is None:
+            _holidays_cache = (frozenset(), None)
+            return _holidays_cache
         days = frozenset(date.fromisoformat(s) for s in (data.get("all_holiday_dates") or []))
-        year = int(data["year"]) if data.get("year") is not None else None
-        _holidays_cache = (days, year)
+        _holidays_cache = (days, years)
     except (OSError, ValueError, KeyError, TypeError):
         # 读不到 ≠ 全是交易日：此处 fail-open，由 holiday_calendar_stale() 暴露问题
         _holidays_cache = (frozenset(), None)
@@ -92,8 +121,8 @@ def holiday_calendar_stale(day: date | None = None) -> bool:
     """
     if day is None:
         day = to_beijing().date()
-    _, year = _load_holidays()
-    return year is None or year != day.year
+    _, years = _load_holidays()
+    return years is None or day.year not in years
 
 
 #: A股交易时段（北京时间）。开盘前后各留数分钟缓冲，
@@ -152,9 +181,9 @@ def is_trading_day(
     if extra_holidays and day in extra_holidays:
         return False
     if use_builtin_holidays:
-        holidays, year = _load_holidays()
+        holidays, years = _load_holidays()
         # 年份不匹配 → 不应用内置表（宁可多跑，不可漏跑）
-        if year is not None and day.year == year and day in holidays:
+        if years is not None and day.year in years and day in holidays:
             return False
     return True
 

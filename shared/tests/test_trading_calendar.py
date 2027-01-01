@@ -114,9 +114,25 @@ def test_uncovered_year_falls_back_to_weekday_only():
 
     这是模块 docstring 记录的既有取舍，加休市表不得破坏它。
     """
-    d = date(2027, 10, 1)  # 2027-10-01 是周五（多半是国庆休市，但表未覆盖）
+    d = date(2028, 10, 2)  # 2028-10-02 周一（表只覆盖到 2027，未覆盖 2028）
     assert is_trading_day(d) is True, "年份未覆盖时必须回退 weekday-only，不得误判休市"
     assert holiday_calendar_stale(d) is True, "应能显式暴露「表未覆盖」"
+
+
+@pytest.mark.parametrize(
+    "d,expected",
+    [
+        (date(2027, 1, 1), False),  # 2027 元旦（周五）休市
+        (date(2027, 1, 2), False),  # 周六
+        (date(2027, 1, 4), True),  # 2027-01-04 周一 恢复交易
+        (date(2027, 2, 8), False),  # 2027 春节
+        (date(2027, 10, 1), False),  # 2027 国庆（周五）
+    ],
+)
+def test_builtin_holidays_cover_2027_as_well(d, expected):
+    """2027-01-02 起休市表扩到 2026-2027（year 为区间字符串），2027 节假日必须生效。"""
+    assert is_trading_day(d) is expected
+    assert holiday_calendar_stale(d) is False
 
 
 def test_use_builtin_holidays_can_be_disabled():
@@ -341,13 +357,18 @@ def test_validate_trade_dates_explicit_range_extends_missing():
 
 def test_validate_trade_dates_uncovered_year_marks_stale_instead_of_silent():
     result = validate_trade_dates(
-        ["2027-10-01"],
-        start_date=date(2027, 10, 1),
-        end_date=date(2027, 10, 5),
+        ["2028-10-02"],
+        start_date=date(2028, 10, 2),
+        end_date=date(2028, 10, 6),
     )
     assert result["calendar_stale"] is True
-    # 无 2027 休市表时仅按工作日近似，调用方应传 extra_holidays 或视为未验证
-    assert result["missing_trading_days"] == ["2027-10-04", "2027-10-05"]
+    # 无 2028 休市表时仅按工作日近似，调用方应传 extra_holidays 或视为未验证
+    assert result["missing_trading_days"] == [
+        "2028-10-03",
+        "2028-10-04",
+        "2028-10-05",
+        "2028-10-06",
+    ]
 
 
 def test_validate_trade_dates_empty_input():
