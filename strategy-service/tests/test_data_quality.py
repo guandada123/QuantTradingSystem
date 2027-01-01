@@ -106,7 +106,9 @@ class TestIsTradingDay:
     def test_uncovered_year_falls_back_open(self):
         """休市表未覆盖的年份 → fail-open（按 weekday），不误判休市。"""
         monitor = DataQualityMonitor()
-        monitor._today = lambda: dt.date(2027, 10, 1)  # 周五，表未覆盖
+        monitor._today = lambda: dt.date(
+            2028, 10, 2
+        )  # 周一，表只覆盖到 2027（2027 起已扩为 2026-2027）
         assert monitor.is_trading_day() is True
 
 
