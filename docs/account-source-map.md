@@ -2,17 +2,18 @@
 
 > 核对日期：2026-12-19（只读核对，代码基线 `main`）。本文档固定账户标识、持仓来源、报告口径与影子边界，不改变任何交易行为或调度配置。
 > **冻结状态（2026-12-20）：** 经全权委托确认，本文件的映射、报告口径与边界作为当前正式口径。
+> **2027-01-02 更新：** `SIM_001` 已于 2026-12-20 起转为 QTS 自营模拟盘（`paper_trader` 下单、`execution-service` 记账），`sync_live_portfolio.py` **不再用 Claw 模拟盘覆盖** `SIM_001 accounts`；改为仅在「当日 `daily_quote` 有行情（交易日）」时把 `accounts.total_assets` 累积到 `daily_snapshots.data.sim001_qts_nav` 并回算 `max_drawdown`（提交 `01f9a7e`/`e03ad5a`/`34d8058`）。下表 SIM_001 行与 §2/§3 已按现状更新。
 
 ## 1. 映射总表
 
 | account_id | 类型 | 权威来源 | 写入链路 | 读取/镜像位置 | 说明 |
 |---|---|---|---|---|---|
 | `REAL_001` | `REAL` 实盘账户 | Claw 实盘账本 `~/WorkBuddy/Claw/.workbuddy/data/user/portfolio.json`（国金证券，人工按券商 APP 截图确认结构 + 行情刷新；schema：`holdings` 列表 + `summary`） | `scripts/sync_live_portfolio.py`，本机 cron 工作日 17:10 只读真源后写库 | `accounts`（id=2）、`positions`（account_id=`REAL_001`）、`daily_snapshots.data.accounts.REAL_001` | **只读镜像，不是交易账本**；券商成交事实以券商为准；Claw 文件本身不含 `account_id`，映射定义在同步脚本中 |
-| `SIM_001` | `SIMULATION` 模拟账户 | Claw 模拟盘 `~/WorkBuddy/Claw/.workbuddy/data/simulation/portfolio.json`（schema：`positions` 字典 + `cash` + `config`；仓库副本 `shared/claw_data/portfolio.json` 与源文件逐字节一致） | 同一 `scripts/sync_live_portfolio.py` 更新 `accounts`（id=1）与 `daily_snapshots.data.accounts.SIM_001` | 策略容器将 Claw 模拟盘目录只读挂载到 `/tmp/claw_data`（compose 变量 `CLAW_SIM_DIR`）；`strategy-service/scripts/live_pipeline.py` 只读该文件 | 当前为 0 持仓；**信号报告中的 `portfolio_value` 是这里 `cash` 的口径**，与 `REAL_001` 无关 |
+| `SIM_001` | `SIMULATION` 模拟账户（QTS 自营模拟盘） | QTS 库 `accounts(SIM_001)` / `positions(SIM_001)`（由 `paper_trader` 下单、`execution-service` 记账） | 账户由 QTS 策略/执行服务维护；`sync_live_portfolio.py` 仅在有行情的交易日把 `total_assets` 累积到 `daily_snapshots.data.sim001_qts_nav` 并回算 `accounts.max_drawdown`（**不再覆盖 accounts**） | `accounts(SIM_001)`、`positions(account_id=SIM_001)`、`daily_snapshots.data.sim001_qts_nav` | 2027-01-01 现状：3 只持仓（002049×900、002230×1300、002177×100），总资产 99,633.67、可用现金 2,878.67（有效本金 50,000，12-29 误注入 49,667.55 不计本金，见 `system_config.sim001_capital_adjustments`）；Claw 模拟盘 `shared/claw_data/portfolio.json`（空仓现金 51,133.99）仅作信号报告 `portfolio_value` 来源，**不写 SIM_001** |
 
 ## 2. 两份同名 `portfolio.json` 不可混用
 
-- `live_pipeline.py` 的 `_read_claw_source("portfolio.json", _valid_portfolio, ...)` 读取的是 `/tmp/claw_data/portfolio.json`（模拟盘挂载），校验器要求 `positions` 为 dict。报告 `claw_sources.portfolio.status=empty/fresh` 且 `summary.portfolio_value=51133.99` 表示**模拟盘空仓**，与数据库 `SIM_001`（总资产 51133.99、0 持仓）一致。
+- `live_pipeline.py` 的 `_read_claw_source("portfolio.json", _valid_portfolio, ...)` 读取的是 `/tmp/claw_data/portfolio.json`（Claw 模拟盘文件，空仓现金 51,133.99），校验器要求 `positions` 为 dict。报告 `summary.portfolio_value=51133.99` 只是该文件的口径；**与 QTS `SIM_001` 账户（2026-12-31 起总资产 99,633.67、3 持仓）不是同一资产**，2026-12-31 起二者已解耦，不能互相校验。
 - 数据库 `positions` 中的 3 条正持仓全部属于 `REAL_001`，来自 Claw 实盘 `holdings` 列表（3 条：600584 300 股、002185 500 股、588170 10000 份；`opened_at` 取自 `bought_date`）。实盘文件使用 `holdings` 列表结构，无法通过 `live_pipeline` 的模拟盘校验器，二者不是同一数据源。
 - 不要把信号报告里的 `portfolio_value`（模拟盘现金）当成实盘账户资产，也不要用模拟盘 `portfolio` 的 `empty` 推断实盘空仓。
 
@@ -21,7 +22,7 @@
 - **快照时差**：`REAL_001` 的 `accounts`/`positions` 是最近一个工作日 17:10 同步时的快照。如果 Claw 实盘文件在 17:10 之后被人工更新（例如晚间按最新券商 APP 截图确认持仓结构），数据库会保留旧快照直到下一个工作日 17:10，不会自动实时跟随。
 - **数值精度**：`positions.cost_price`、`positions.current_price` 已扩展为 `numeric(10,3)`（迁移 `docs/migrations/2026-12-20_position_price_precision.sql`），可保留 Claw 的三位小数成本/价格（如 85.476、0.802）；`market_value`、`profit_loss`、`profit_loss_ratio` 直接写入 Claw 字段值。
 - **来源性质**：实盘源为「券商 APP 截图人工确认结构 + 行情刷新」，不是券商 API 实时回报；其权威性依据用户确认与截图。
-- **最大回撤**：`accounts.max_drawdown` 由 `sync_live_portfolio.py` 基于 `daily_snapshots` 中的账户 NAV 序列计算，只覆盖脚本上线后的快照，不代表完整历史最大回撤。
+- **最大回撤**：`REAL_001` 由 `sync_live_portfolio.py` 基于 `daily_snapshots.data.accounts.REAL_001` 序列计算；`SIM_001` 基于 `daily_snapshots.data.sim001_qts_nav`（2026-12-31 起、仅交易日追加）计算；均只覆盖脚本上线后的快照，不代表完整历史最大回撤。注：cron 在节假日仍运行，`daily_snapshots` 节假日行的 `accounts.REAL_001`/`indices` 会重复前值（`REAL_001` NAV 点数虚增但不影响回撤值；`sim001_qts_nav` 已加交易日守卫不再重复）。
 - **多账户过滤**：服务接口默认使用 `REAL_001`；`SIM_001` 仅作模拟盘展示与影子信号输入。
 
 ## 4. 隔离成交与更正记录（仅审计）
