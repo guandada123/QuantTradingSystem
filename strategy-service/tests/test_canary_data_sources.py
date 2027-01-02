@@ -240,3 +240,105 @@ def test_send_feishu_alert_returns_bool_on_http_outcome():
         "http://example.invalid/hook",
         urlopen=lambda req, timeout: (_ for _ in ()).throw(OSError("x")),
     )
+
+
+def test_tencent_kline_probe_ok_and_fail_cases():
+    ok_body = json.dumps(
+        {
+            "code": 0,
+            "data": {
+                "sh600519": {
+                    "qfqday": [["2026-12-31", "1500", "1568.000", "1570", "1490", "20000"]]
+                }
+            },
+        }
+    )
+    ok = canary.probe_tencent_kline(fetch=lambda url, timeout: ok_body)
+    assert ok["status"] == "ok"
+    assert ok["latest_date"] == "2026-12-31"
+    assert ok["close"] == 1568.0
+
+    assert (
+        canary.probe_tencent_kline(fetch=lambda u, t: json.dumps({"code": 1, "msg": "e"}))["status"]
+        == "fail"
+    )
+    assert (
+        canary.probe_tencent_kline(
+            fetch=lambda u, t: json.dumps({"code": 0, "data": {"sh600519": {}}})
+        )["status"]
+        == "fail"
+    )
+    assert (
+        canary.probe_tencent_kline(
+            fetch=lambda u, t: json.dumps({"code": 0, "data": {"sh600519": {"qfqday": [["bad"]]}}})
+        )["status"]
+        == "fail"
+    )
+    assert canary.probe_tencent_kline(fetch=lambda u, t: "not json")["status"] == "fail"
+
+
+def test_sina_kline_probe_ok_and_fail_cases():
+    ok_body = json.dumps([{"day": "2026-12-31", "open": "1500", "close": "1568.0"}])
+    ok = canary.probe_sina_kline(fetch=lambda url, timeout: ok_body)
+    assert ok["status"] == "ok"
+    assert ok["close"] == 1568.0
+
+    assert canary.probe_sina_kline(fetch=lambda u, t: "[]")["status"] == "fail"
+    assert (
+        canary.probe_sina_kline(
+            fetch=lambda u, t: json.dumps([{"day": "2026-12-31", "close": "0"}])
+        )["status"]
+        == "fail"
+    )
+    assert (
+        canary.probe_sina_kline(fetch=lambda u, t: json.dumps({"not": "list"}))["status"] == "fail"
+    )
+
+
+def test_yahoo_us_probe_ok_and_fail_cases():
+    ok_body = json.dumps(
+        {
+            "chart": {
+                "error": None,
+                "result": [
+                    {
+                        "meta": {"symbol": "AAPL"},
+                        "timestamp": [1, 2],
+                        "indicators": {"quote": [{"close": [330.1, 337.3]}]},
+                    }
+                ],
+            }
+        }
+    )
+    ok = canary.probe_yahoo_us(fetch=lambda url, timeout: ok_body)
+    assert ok["status"] == "ok"
+    assert ok["latest_close"] == 337.3
+
+    bad_symbol = json.dumps({"chart": {"result": [{"meta": {"symbol": "TSLA"}}]}})
+    assert canary.probe_yahoo_us(fetch=lambda u, t: bad_symbol)["status"] == "fail"
+    assert (
+        canary.probe_yahoo_us(
+            fetch=lambda u, t: json.dumps(
+                {"chart": {"error": {"code": "Not Found"}, "result": None}}
+            )
+        )["status"]
+        == "fail"
+    )
+    assert (
+        canary.probe_yahoo_us(fetch=lambda u, t: json.dumps({"chart": {"result": []}}))["status"]
+        == "fail"
+    )
+
+
+def test_registry_covers_all_probes_and_unknown_is_fail(monkeypatch):
+    assert set(canary.DEFAULT_PROBES) <= set(canary.ALL_PROBES)
+    assert set(canary.PROBE_FUNCS) | {"db_daily_quote"} == set(canary.ALL_PROBES)
+    unknown = canary._run_single("no_such_probe", 5)
+    assert unknown["status"] == "fail"
+    assert "unknown probe" in unknown["detail"]
+    monkeypatch.setattr(
+        canary,
+        "probe_tencent_kline",
+        lambda timeout=10.0: {"probe": "tencent_kline", "status": "ok"},
+    )
+    assert canary.main(["--probe", "tencent_kline", "--timeout", "3", "--no-alert"]) == 0
