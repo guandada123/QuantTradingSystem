@@ -309,7 +309,12 @@ def main() -> int:
                     qts_nav[str(k)] = float(v)
     cur.execute("SELECT total_assets FROM accounts WHERE account_id = 'SIM_001'")
     row = cur.fetchone()
-    if row and row[0] is not None:
+    # 2027-01-02 修复：只有「当日有 daily_quote 行情（交易日且数据已落库）」才追加 NAV 点。
+    # 背景：cron 工作日 17:10 周一至周五运行，节假日（如 2027-01-01 元旦）也会跑，
+    # 原逻辑把同一 total_assets 再写一个节假日日期点 → NAV 序列混入非交易日重复点（1→2）。
+    cur.execute("SELECT EXISTS(SELECT 1 FROM daily_quote WHERE trade_date = %s)", (today,))
+    has_today_quote = bool(cur.fetchone()[0])
+    if row and row[0] is not None and has_today_quote:
         qts_nav[today] = float(row[0])
         payload_nav = json.dumps({"sim001_qts_nav": qts_nav})
         cur.execute(
@@ -329,6 +334,19 @@ def main() -> int:
         print(
             f"  SIM_001(QTS) max_drawdown = {mdd_q:.2%}（NAV {len(navs_q)} 个点，序列从 2026-12-31 起）"
         )
+    elif row and row[0] is not None:
+        print(f"  SIM_001(QTS) 跳过 NAV 追加：{today} 无当日行情（非交易日或行情未更新）")
+        if qts_nav:
+            navs_q = [qts_nav[k] for k in sorted(qts_nav)]
+            mdd_q = max_drawdown_from_navs(navs_q) or 0.0
+            cur.execute(
+                "UPDATE accounts SET max_drawdown = %s, updated_at = NOW() "
+                "WHERE account_id = 'SIM_001'",
+                (mdd_q,),
+            )
+            print(
+                f"  SIM_001(QTS) max_drawdown = {mdd_q:.2%}（NAV {len(navs_q)} 个点，未追加今日）"
+            )
 
     conn.commit()
 
