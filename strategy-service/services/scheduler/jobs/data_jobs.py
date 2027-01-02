@@ -74,10 +74,28 @@ async def daily_close_settle():
             import json
 
             with get_db_session() as db:
+                # 2027-01-02 修复（同 sync_live_portfolio 守卫）：
+                # ① 只有当日有 daily_quote 行情（交易日）才写快照，避免节假日重复前值；
+                # ② 冲突时改为合并（data || :data）而不是整块覆盖，避免把 sync_live_portfolio
+                #    17:10 写入的 accounts / sim001_qts_nav 覆盖掉（调度重试/顺延时会踩到）。
+                has_today_quote = bool(
+                    db.execute(
+                        text("SELECT EXISTS(SELECT 1 FROM daily_quote WHERE trade_date = :d)"),
+                        {"d": date.today().isoformat()},
+                    ).scalar()
+                )
+                if not has_today_quote:
+                    logger.info(
+                        "[定时任务] 收盘归总跳过快照：当日无行情（非交易日或行情未更新）",
+                        date=date.today().isoformat(),
+                        stock_count=len(stock_pool),
+                    )
+                    return
                 db.execute(
                     text(
-                        "INSERT INTO daily_snapshots (date, data) VALUES (:d, :data) "
-                        "ON CONFLICT (date) DO UPDATE SET data = :data"
+                        "INSERT INTO daily_snapshots (date, data) VALUES (:d, CAST(:data AS jsonb)) "
+                        "ON CONFLICT (date) DO UPDATE SET "
+                        "data = daily_snapshots.data || CAST(:data AS jsonb)"
                     ),
                     {"d": date.today(), "data": json.dumps(snapshot, ensure_ascii=False)},
                 )

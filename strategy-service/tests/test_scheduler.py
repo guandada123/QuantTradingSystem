@@ -348,6 +348,7 @@ class TestJobs:
 
         mock_db = MagicMock()
         mock_db.execute = MagicMock()
+        mock_db.execute.return_value.scalar.return_value = True  # 当日有行情（交易日）
         mock_db.commit = MagicMock()
         mock_cm = MagicMock()
         mock_cm.__enter__.return_value = mock_db
@@ -360,8 +361,36 @@ class TestJobs:
         ):
             await daily_close_settle()
 
-        mock_db.execute.assert_called_once()
+        # 2027-01-02：先查当日行情（execute#1），有行情再 upsert（execute#2）
+        assert mock_db.execute.call_count == 2
         mock_db.commit.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_daily_close_settle_skips_non_trading_day(self):
+        """收盘归总：当日无行情（非交易日）→ 不写快照、不 commit"""
+        from services.scheduler.jobs import daily_close_settle
+
+        mock_ds = MagicMock()
+        mock_ds.get_stock_pool.return_value = [{"ts_code": "000001.SZ"}]
+        mock_ds.get_index_realtime_quote.return_value = []
+
+        mock_db = MagicMock()
+        mock_db.execute = MagicMock()
+        mock_db.execute.return_value.scalar.return_value = False
+        mock_db.commit = MagicMock()
+        mock_cm = MagicMock()
+        mock_cm.__enter__.return_value = mock_db
+        mock_cm.__exit__.return_value = None
+
+        with (
+            patch("services.data_service.DataService", return_value=mock_ds),
+            patch("core.config.settings", MagicMock(TUSHARE_TOKEN="dummy-token")),
+            patch("models.database.get_db_session", return_value=mock_cm),
+        ):
+            await daily_close_settle()
+
+        assert mock_db.execute.call_count == 1
+        mock_db.commit.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_daily_close_settle_db_write_failure(self):
