@@ -255,8 +255,13 @@ def main() -> int:
 
     # 3d. daily_snapshots 合并写入（jsonb || 保留既有 key：indices 等）
     today = date.today().isoformat()
+    # 2027-01-02：只有「当日有 daily_quote 行情（交易日且数据已落库）」才写当日账户 NAV 点。
+    # 背景：cron 周一至周五在节假日也运行，旧逻辑把前值重复写成节假日账户点 →
+    # REAL_001 NAV 点数虚增（样本数不等于交易日数；回撤值不受影响）。
+    cur.execute("SELECT EXISTS(SELECT 1 FROM daily_quote WHERE trade_date = %s)", (today,))
+    has_today_quote = bool(cur.fetchone()[0])
     nav_today: dict[str, float] = {}
-    if live_total_assets is not None:
+    if live_total_assets is not None and has_today_quote:
         nav_today["REAL_001"] = float(live_total_assets)
     # 2026-12-31：不再把 Claw 模拟盘 NAV 写成 SIM_001（两者已是不同账户，混写会污染 max_drawdown 口径）
     if nav_today:
@@ -312,8 +317,7 @@ def main() -> int:
     # 2027-01-02 修复：只有「当日有 daily_quote 行情（交易日且数据已落库）」才追加 NAV 点。
     # 背景：cron 工作日 17:10 周一至周五运行，节假日（如 2027-01-01 元旦）也会跑，
     # 原逻辑把同一 total_assets 再写一个节假日日期点 → NAV 序列混入非交易日重复点（1→2）。
-    cur.execute("SELECT EXISTS(SELECT 1 FROM daily_quote WHERE trade_date = %s)", (today,))
-    has_today_quote = bool(cur.fetchone()[0])
+    # has_today_quote 已在 3d 计算（同一 today）。
     if row and row[0] is not None and has_today_quote:
         qts_nav[today] = float(row[0])
         payload_nav = json.dumps({"sim001_qts_nav": qts_nav})
