@@ -22,7 +22,7 @@
 - **快照时差**：`REAL_001` 的 `accounts`/`positions` 是最近一个工作日 17:10 同步时的快照。如果 Claw 实盘文件在 17:10 之后被人工更新（例如晚间按最新券商 APP 截图确认持仓结构），数据库会保留旧快照直到下一个工作日 17:10，不会自动实时跟随。
 - **数值精度**：`positions.cost_price`、`positions.current_price` 已扩展为 `numeric(10,3)`（迁移 `docs/migrations/2026-12-20_position_price_precision.sql`），可保留 Claw 的三位小数成本/价格（如 85.476、0.802）；`market_value`、`profit_loss`、`profit_loss_ratio` 直接写入 Claw 字段值。
 - **来源性质**：实盘源为「券商 APP 截图人工确认结构 + 行情刷新」，不是券商 API 实时回报；其权威性依据用户确认与截图。
-- **最大回撤**：`REAL_001` 由 `sync_live_portfolio.py` 基于 `daily_snapshots.data.accounts.REAL_001` 序列计算；`SIM_001` 基于 `daily_snapshots.data.sim001_qts_nav`（2026-12-31 起、仅交易日追加）计算；均只覆盖脚本上线后的快照，不代表完整历史最大回撤。注：cron 在节假日仍运行，`daily_snapshots` 节假日行的 `accounts.REAL_001`/`indices` 会重复前值（`REAL_001` NAV 点数虚增但不影响回撤值；`sim001_qts_nav` 已加交易日守卫不再重复）。
+- **最大回撤**：`REAL_001` 由 `sync_live_portfolio.py` 基于 `daily_snapshots.data.accounts.REAL_001` 序列计算；`SIM_001` 基于 `daily_snapshots.data.sim001_qts_nav`（2026-12-31 起、仅交易日追加）计算；均只覆盖脚本上线后的快照，不代表完整历史最大回撤。注：cron 在节假日仍运行；`daily_snapshots` 节假日行的 `indices` 仍会重复前值（不影响本表账户口径）。`accounts.REAL_001` 与 `sim001_qts_nav` 自 2027-01-02（`34d8058`/`3fe6f6a`）起均加「当日 `daily_quote` 有行情才写」守卫，节假日不再追加账户 NAV 点；已清理 `2027-01-01` 行重复 `accounts`（`REAL_001` NAV 点数 37→36，max_drawdown 0.1410 不变）。
 - **多账户过滤**：服务接口默认使用 `REAL_001`；`SIM_001` 仅作模拟盘展示与影子信号输入。
 
 ## 4. 隔离成交与更正记录（仅审计）
